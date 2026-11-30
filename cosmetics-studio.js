@@ -249,11 +249,22 @@ export function initCosmeticsStudio(bridge) {
     const saasNewKeyBox = document.getElementById("saasNewKeyBox");
     const saasLicensesList = document.getElementById("saasLicensesList");
     const saasPricingList = document.getElementById("saasPricingList");
+    const sellerPanel = document.getElementById("sellerStorePanel");
+    const sellerLicenseInput = document.getElementById("sellerLicenseInput");
+    const sellerLoginBtn = document.getElementById("sellerLoginBtn");
+    const sellerBuildPackBtn = document.getElementById("sellerBuildPackBtn");
+    const sellerStatusText = document.getElementById("sellerStatusText");
+    const sellerCatalogSection = document.getElementById("sellerCatalogSection");
+    const sellerFilterTabs = document.getElementById("sellerFilterTabs");
+    const sellerItemsList = document.getElementById("sellerItemsList");
 
     let connected = false;
     let catalogItems = [];
     let catalogCategories = {};
     let activeCategoryFilter = "ALL";
+    let sellerItems = [];
+    let sellerFilter = "all";
+    let sellerAuthed = false;
     let playerGeoCache = null;
     let playerImgCache = null;
     let pollTimer = null;
@@ -1017,6 +1028,126 @@ export function initCosmeticsStudio(bridge) {
         }
     });
 
+    async function sellerApi(path, options = {}) {
+        const key = (sellerLicenseInput?.value || "").trim().toUpperCase();
+        if (!key) throw new Error("masukkan license key dlu");
+        const headers = { ...(options.headers || {}), "X-License-Key": key };
+        if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+        const res = await fetch(getBaseUrl() + path, { ...options, headers });
+        const data = await res.json().catch(() => ({ ok: false, error: "Invalid JSON" }));
+        if (!res.ok || data.ok === false) throw new Error(data.error || "HTTP " + res.status);
+        return data;
+    }
+
+    function setSellerStatus(msg) {
+        if (sellerStatusText) sellerStatusText.textContent = "Store: " + msg;
+    }
+
+    function renderSellerStoreItems() {
+        if (!sellerItemsList) return;
+        sellerItemsList.innerHTML = "";
+        const filtered = sellerItems.filter((it) => {
+            if (sellerFilter === "free") return it.tier === "free";
+            if (sellerFilter === "paid") return it.tier === "paid";
+            if (sellerFilter === "installed") return it.installed;
+            return true;
+        });
+        if (filtered.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "relay-player-row is-offline";
+            empty.textContent = "Tidak ada item di filter ini";
+            sellerItemsList.appendChild(empty);
+            return;
+        }
+        filtered.forEach((it) => {
+            const row = document.createElement("div");
+            row.className = "saas-row";
+            const top = document.createElement("div");
+            top.className = "saas-row-top";
+            const title = document.createElement("strong");
+            title.textContent = it.name;
+            const badge = document.createElement("span");
+            badge.className = it.tier === "free" ? "saas-badge-free" : "saas-badge-paid";
+            badge.textContent = it.tier === "free" ? "GRATIS" : "Rp " + Number(it.price_idr || 0).toLocaleString("id-ID");
+            top.appendChild(title);
+            top.appendChild(badge);
+
+            const meta = document.createElement("div");
+            meta.className = "studio-item-meta";
+            meta.textContent = it.category + " | " + it.color_count + " warna | " + (it.owned ? (it.installed ? "Terpasang" : "Dimiliki") : "Terkunci");
+
+            const acts = document.createElement("div");
+            acts.className = "saas-row-actions";
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "relay-mini-button";
+            if (it.owned) {
+                btn.textContent = it.installed ? "Lepas dari Server" : "Install ke Server";
+                btn.addEventListener("click", async () => {
+                    try {
+                        await sellerApi("/api/saas/seller/install", {
+                            method: "POST",
+                            body: JSON.stringify({ slug: it.id, install: !it.installed }),
+                        });
+                        setSellerStatus((it.installed ? "melepas " : "memasang ") + it.name + ", klik Build Pack untuk sync");
+                        await fetchSellerStore();
+                    } catch (err) {
+                        setSellerStatus("error: " + err.message);
+                    }
+                });
+            } else {
+                btn.textContent = "Beli / Hubungi Owner";
+                btn.disabled = true;
+            }
+            acts.appendChild(btn);
+            row.appendChild(top);
+            row.appendChild(meta);
+            row.appendChild(acts);
+            sellerItemsList.appendChild(row);
+        });
+    }
+
+    async function fetchSellerStore() {
+        setSellerStatus("memuat marketplace...");
+        try {
+            const data = await sellerApi("/api/saas/marketplace");
+            sellerAuthed = true;
+            sellerItems = Array.isArray(data.items) ? data.items : [];
+            if (sellerCatalogSection) sellerCatalogSection.classList.remove("is-hidden");
+            if (sellerBuildPackBtn) sellerBuildPackBtn.disabled = false;
+            renderSellerStoreItems();
+            const s = data.seller || {};
+            setSellerStatus((s.seller_name || "Seller") + " (" + (s.plan || "free") + ") - " + sellerItems.filter((i) => i.installed).length + " terpasang");
+        } catch (err) {
+            sellerAuthed = false;
+            if (sellerBuildPackBtn) sellerBuildPackBtn.disabled = true;
+            setSellerStatus("gagal: " + err.message);
+        }
+    }
+
+    sellerLoginBtn?.addEventListener("click", fetchSellerStore);
+    sellerFilterTabs?.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".studio-cat-tab");
+        if (!btn) return;
+        sellerFilter = btn.dataset.filter || "all";
+        sellerFilterTabs.querySelectorAll(".studio-cat-tab").forEach((el) => el.classList.toggle("is-active", el === btn));
+        renderSellerStoreItems();
+    });
+    sellerBuildPackBtn?.addEventListener("click", async () => {
+        if (!sellerAuthed) return;
+        sellerBuildPackBtn.disabled = true;
+        setSellerStatus("membangun pack terenkripsi AES-256-CFB8...");
+        try {
+            const res = await sellerApi("/api/saas/cloud/pack/build", { method: "POST", body: JSON.stringify({}) });
+            const mb = (Number(res.size_bytes || 0) / 1048576).toFixed(2);
+            setSellerStatus("pack v" + res.pack_version + " siap (" + res.item_count + " item, " + mb + " MB) - jalankan /cosmetics sync di server");
+        } catch (err) {
+            setSellerStatus("build pack gagal: " + err.message);
+        } finally {
+            sellerBuildPackBtn.disabled = false;
+        }
+    });
+
     // event listener UI Cosmetics Studio
     connectBtn?.addEventListener("click", fetchCatalog);
     refreshBtn?.addEventListener("click", fetchCatalog);
@@ -1139,14 +1270,25 @@ export function initCosmeticsStudio(bridge) {
         const params = new URLSearchParams(window.location.search);
         const studioUrl = params.get("studio") || params.get("studioUrl");
         const token = params.get("token") || params.get("studioToken");
+        const licParam = params.get("license") || params.get("licenseKey");
         const isLocalStudioHost = window.location.pathname.startsWith("/cosmetics-studio");
         if (urlInput) {
             urlInput.value = studioUrl || (isLocalStudioHost ? window.location.origin + "/cosmetics-studio" : DEFAULT_STUDIO_URL);
         }
+        let dirtyUrl = false;
         if (token && tokenInput) {
             tokenInput.value = token;
             params.delete("token");
             params.delete("studioToken");
+            dirtyUrl = true;
+        }
+        if (licParam && sellerLicenseInput) {
+            sellerLicenseInput.value = licParam;
+            params.delete("license");
+            params.delete("licenseKey");
+            dirtyUrl = true;
+        }
+        if (dirtyUrl) {
             const qs = params.toString();
             const cleanUrl = window.location.pathname + (qs ? "?" + qs : "") + window.location.hash;
             window.history.replaceState({}, document.title, cleanUrl);
@@ -1158,6 +1300,10 @@ export function initCosmeticsStudio(bridge) {
             if (token) {
                 fetchCatalog();
             }
+        }
+        if (licParam && sellerPanel) {
+            sellerPanel.open = true;
+            fetchSellerStore();
         }
     }
 

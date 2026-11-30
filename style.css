@@ -849,6 +849,19 @@ body {
     background: linear-gradient(to right, #34c759, #23a446);
 }
 
+#sellerLoginBtn {
+    background: linear-gradient(to right, #5856d6, #007aff);
+}
+
+#sellerBuildPackBtn {
+    background: linear-gradient(to right, #34c759, #23a446);
+}
+
+#sellerBuildPackBtn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .saas-new-key {
     margin-top: 8px;
     padding: 8px;
