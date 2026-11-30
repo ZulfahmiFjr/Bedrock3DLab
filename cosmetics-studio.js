@@ -239,6 +239,7 @@ export function initCosmeticsStudio(bridge) {
 
     let connected = false;
     let catalogItems = [];
+    let catalogCategories = {};
     let activeCategoryFilter = "ALL";
     let playerGeoCache = null;
     let playerImgCache = null;
@@ -511,12 +512,49 @@ export function initCosmeticsStudio(bridge) {
         });
     }
 
+    function renderDynamicCategories(catsMap) {
+        // bangun ulang tab filter sama dropdown kategori dinamis dari categories json server
+        catalogCategories = catsMap && typeof catsMap === "object" ? catsMap : {};
+        const keys = Object.keys(catalogCategories);
+        if (keys.length === 0) return;
+        if (categoryTabs) {
+            categoryTabs.innerHTML = "";
+            const mkTab = (catId, label) => {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.className = "studio-cat-tab" + (activeCategoryFilter === catId ? " is-active" : "");
+                b.dataset.cat = catId;
+                b.textContent = label;
+                categoryTabs.appendChild(b);
+            };
+            mkTab("ALL", "All");
+            keys.forEach((k) => {
+                const lbl = String(catalogCategories[k]?.label || k);
+                const pretty = lbl.charAt(0).toUpperCase() + lbl.slice(1).toLowerCase();
+                mkTab(k, pretty);
+            });
+        }
+        if (categorySelect) {
+            const prev = categorySelect.value;
+            categorySelect.innerHTML = "";
+            keys.forEach((k) => {
+                const opt = document.createElement("option");
+                opt.value = k;
+                const lbl = String(catalogCategories[k]?.label || k);
+                opt.textContent = k + " (" + lbl.charAt(0).toUpperCase() + lbl.slice(1).toLowerCase() + ")";
+                categorySelect.appendChild(opt);
+            });
+            if (keys.includes(prev)) categorySelect.value = prev;
+        }
+    }
+
     async function fetchCatalog() {
         setStatus("loading catalog...");
         try {
             const data = await apiRequest("/api/catalog");
             connected = true;
             catalogItems = Array.isArray(data.items) ? data.items : [];
+            if (data.categories) renderDynamicCategories(data.categories);
             if (catalogSection) catalogSection.classList.remove("is-hidden");
             renderCatalogList();
             updateButtons();
