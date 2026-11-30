@@ -255,6 +255,50 @@
                     </div>
                     <p id="studioJobStatus" class="relay-status studio-job-status is-hidden"></p>
                 </div>
+                <div id="studioSaasSection" class="studio-section is-hidden">
+                    <div class="relay-section-header">
+                        <span>SaaS Lisensi &amp; Store</span>
+                        <div class="relay-section-actions">
+                            <button id="saasRefreshBtn" class="relay-mini-button" type="button">Refresh</button>
+                        </div>
+                    </div>
+                    <div id="saasSubTabs" class="studio-cat-tabs">
+                        <button type="button" class="studio-cat-tab is-active" data-tab="licenses">Lisensi Seller</button>
+                        <button type="button" class="studio-cat-tab" data-tab="pricing">Gratis / Berbayar</button>
+                    </div>
+                    <div id="saasLicensesTab" class="saas-tab-body">
+                        <label class="relay-field">
+                            <span>Nama Pembeli / Server</span>
+                            <input id="saasSellerNameInput" type="text" placeholder="Contoh: Server SkyBlock ID" maxlength="64" autocomplete="off" />
+                        </label>
+                        <div class="relay-row">
+                            <label class="relay-field">
+                                <span>Paket</span>
+                                <select id="saasPlanSelect" class="studio-select">
+                                    <option value="free">Free (Gratis saja)</option>
+                                    <option value="pro" selected>Pro (Gratis + Beli Satuan)</option>
+                                    <option value="enterprise">Enterprise (Semua Akses)</option>
+                                </select>
+                            </label>
+                            <label class="relay-field">
+                                <span>Max Server</span>
+                                <input id="saasMaxServersInput" type="number" min="1" max="20" value="1" />
+                            </label>
+                        </div>
+                        <label class="relay-field">
+                            <span>Durasi Hari (0 = Selamanya)</span>
+                            <input id="saasDaysInput" type="number" min="0" max="3650" value="30" />
+                        </label>
+                        <div class="relay-actions">
+                            <button id="saasCreateLicenseBtn" class="action-button" type="button">Buat License Key</button>
+                        </div>
+                        <div id="saasNewKeyBox" class="saas-new-key is-hidden"></div>
+                        <div id="saasLicensesList" class="relay-players-list studio-items-list"></div>
+                    </div>
+                    <div id="saasPricingTab" class="saas-tab-body is-hidden">
+                        <div id="saasPricingList" class="relay-players-list studio-items-list"></div>
+                    </div>
+                </div>
             </details>
         </div>
         <div id="bone-menu-container" class="bone-panel hidden">

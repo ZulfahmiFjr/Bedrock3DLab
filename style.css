@@ -840,6 +840,90 @@ body {
     color: #9b9ba6;
 }
 
+.saas-tab-body.is-hidden,
+.saas-new-key.is-hidden {
+    display: none;
+}
+
+#saasCreateLicenseBtn {
+    background: linear-gradient(to right, #34c759, #23a446);
+}
+
+.saas-new-key {
+    margin-top: 8px;
+    padding: 8px;
+    border-radius: 8px;
+    background: rgba(52, 199, 89, 0.16);
+    border: 1px solid rgba(52, 199, 89, 0.55);
+    font-family: monospace;
+    font-size: 11px;
+    color: #d7ffe1;
+    word-break: break-all;
+}
+
+.saas-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    margin-top: 6px;
+    font-size: 11px;
+}
+
+.saas-row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.saas-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+}
+
+.saas-badge-free {
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    background: rgba(52, 199, 89, 0.22);
+    color: #7bf59b;
+}
+
+.saas-badge-paid {
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    background: rgba(255, 159, 10, 0.22);
+    color: #ffd080;
+}
+
+.saas-badge-revoked {
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    background: rgba(255, 69, 58, 0.24);
+    color: #ff9c96;
+}
+
+.saas-price-input {
+    width: 72px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(15, 18, 25, 0.9);
+    color: #fff;
+    font-size: 10px;
+}
+
 #studioConnectBtn {
     background: linear-gradient(to right, #5856d6, #007aff);
 }

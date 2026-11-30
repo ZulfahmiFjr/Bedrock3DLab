@@ -236,6 +236,19 @@ export function initCosmeticsStudio(bridge) {
     const publishBtn = document.getElementById("studioPublishBtn");
     const deleteBtn = document.getElementById("studioDeleteBtn");
     const jobStatusEl = document.getElementById("studioJobStatus");
+    const saasSection = document.getElementById("studioSaasSection");
+    const saasRefreshBtn = document.getElementById("saasRefreshBtn");
+    const saasSubTabs = document.getElementById("saasSubTabs");
+    const saasLicensesTab = document.getElementById("saasLicensesTab");
+    const saasPricingTab = document.getElementById("saasPricingTab");
+    const saasSellerNameInput = document.getElementById("saasSellerNameInput");
+    const saasPlanSelect = document.getElementById("saasPlanSelect");
+    const saasMaxServersInput = document.getElementById("saasMaxServersInput");
+    const saasDaysInput = document.getElementById("saasDaysInput");
+    const saasCreateLicenseBtn = document.getElementById("saasCreateLicenseBtn");
+    const saasNewKeyBox = document.getElementById("saasNewKeyBox");
+    const saasLicensesList = document.getElementById("saasLicensesList");
+    const saasPricingList = document.getElementById("saasPricingList");
 
     let connected = false;
     let catalogItems = [];
@@ -556,9 +569,11 @@ export function initCosmeticsStudio(bridge) {
             catalogItems = Array.isArray(data.items) ? data.items : [];
             if (data.categories) renderDynamicCategories(data.categories);
             if (catalogSection) catalogSection.classList.remove("is-hidden");
+            if (saasSection) saasSection.classList.remove("is-hidden");
             renderCatalogList();
             updateButtons();
             setStatus("connected (" + catalogItems.length + " cosmetics, v" + (data.version || "?") + ")");
+            fetchSaasAdmin();
             if (data.active_job && data.active_job.id) {
                 startJobPolling(data.active_job.id);
             }
@@ -828,6 +843,179 @@ export function initCosmeticsStudio(bridge) {
             setStatus("sync error: " + err.message);
         }
     }
+
+    async function fetchSaasAdmin() {
+        if (!connected || !saasSection) return;
+        try {
+            const [licRes, mktRes] = await Promise.all([
+                apiRequest("/api/saas/admin/licenses"),
+                apiRequest("/api/saas/marketplace"),
+            ]);
+            renderSaasLicenses(licRes.licenses || []);
+            renderSaasPricing(mktRes.items || []);
+        } catch (err) {
+            setStatus("saas error: " + err.message);
+        }
+    }
+
+    function renderSaasLicenses(licenses) {
+        if (!saasLicensesList) return;
+        saasLicensesList.innerHTML = "";
+        licenses.forEach((lic) => {
+            const row = document.createElement("div");
+            row.className = "saas-row";
+            const top = document.createElement("div");
+            top.className = "saas-row-top";
+            const nameEl = document.createElement("strong");
+            nameEl.textContent = lic.seller_name + " (" + lic.plan + ")";
+            const badge = document.createElement("span");
+            badge.className = lic.status === "active" ? "saas-badge-free" : "saas-badge-revoked";
+            badge.textContent = lic.status.toUpperCase();
+            top.appendChild(nameEl);
+            top.appendChild(badge);
+
+            const info = document.createElement("div");
+            info.className = "studio-item-meta";
+            const srvCount = Object.keys(lic.bound_servers || {}).length;
+            const entTxt = lic.all_access ? "ALL" : (lic.entitled_items || []).length + " paid";
+            info.textContent = lic.key_masked + " | srv " + srvCount + "/" + lic.max_servers + " | " + entTxt;
+
+            const acts = document.createElement("div");
+            acts.className = "saas-row-actions";
+            const revBtn = document.createElement("button");
+            revBtn.type = "button";
+            revBtn.className = "relay-mini-button";
+            revBtn.textContent = lic.status === "active" ? "Revoke" : "Aktifkan";
+            revBtn.addEventListener("click", async () => {
+                await apiRequest("/api/saas/admin/licenses/revoke", {
+                    method: "POST",
+                    body: JSON.stringify({ license_id: lic.id }),
+                });
+                fetchSaasAdmin();
+            });
+            const rstBtn = document.createElement("button");
+            rstBtn.type = "button";
+            rstBtn.className = "relay-mini-button";
+            rstBtn.textContent = "Reset Srv";
+            rstBtn.addEventListener("click", async () => {
+                await apiRequest("/api/saas/admin/licenses/revoke", {
+                    method: "POST",
+                    body: JSON.stringify({ license_id: lic.id, status: lic.status, reset_servers: true }),
+                });
+                fetchSaasAdmin();
+            });
+            const grantBtn = document.createElement("button");
+            grantBtn.type = "button";
+            grantBtn.className = "relay-mini-button";
+            grantBtn.textContent = "+ Grant Item";
+            grantBtn.addEventListener("click", async () => {
+                const slugs = window.prompt("Masukkan slug kosmetik berbayar (pisahkan koma, misal: celestial_wing,aegis_shield)", (lic.entitled_items || []).join(","));
+                if (slugs === null) return;
+                const addList = slugs.split(",").map((s) => s.trim()).filter(Boolean);
+                await apiRequest("/api/saas/admin/licenses/grant", {
+                    method: "POST",
+                    body: JSON.stringify({ license_id: lic.id, add_items: addList }),
+                });
+                fetchSaasAdmin();
+            });
+            acts.appendChild(revBtn);
+            acts.appendChild(rstBtn);
+            acts.appendChild(grantBtn);
+            row.appendChild(top);
+            row.appendChild(info);
+            row.appendChild(acts);
+            saasLicensesList.appendChild(row);
+        });
+    }
+
+    function renderSaasPricing(items) {
+        if (!saasPricingList) return;
+        saasPricingList.innerHTML = "";
+        items.forEach((it) => {
+            const row = document.createElement("div");
+            row.className = "saas-row";
+            const top = document.createElement("div");
+            top.className = "saas-row-top";
+            const title = document.createElement("strong");
+            title.textContent = it.name;
+            const badge = document.createElement("span");
+            badge.className = it.tier === "free" ? "saas-badge-free" : "saas-badge-paid";
+            badge.textContent = it.tier === "free" ? "GRATIS" : "Rp " + Number(it.price_idr || 0).toLocaleString("id-ID");
+            top.appendChild(title);
+            top.appendChild(badge);
+
+            const acts = document.createElement("div");
+            acts.className = "saas-row-actions";
+            const toggleBtn = document.createElement("button");
+            toggleBtn.type = "button";
+            toggleBtn.className = "relay-mini-button";
+            toggleBtn.textContent = it.tier === "free" ? "Set Berbayar" : "Set Gratis";
+            const priceInp = document.createElement("input");
+            priceInp.type = "number";
+            priceInp.className = "saas-price-input";
+            priceInp.value = String(it.price_idr || 15000);
+            priceInp.min = "0";
+            priceInp.step = "1000";
+            toggleBtn.addEventListener("click", async () => {
+                const nextTier = it.tier === "free" ? "paid" : "free";
+                await apiRequest("/api/saas/admin/pricing", {
+                    method: "POST",
+                    body: JSON.stringify({ id: it.id, tier: nextTier, price_idr: nextTier === "paid" ? Number(priceInp.value || 15000) : 0 }),
+                });
+                fetchSaasAdmin();
+            });
+            const savePriceBtn = document.createElement("button");
+            savePriceBtn.type = "button";
+            savePriceBtn.className = "relay-mini-button";
+            savePriceBtn.textContent = "Simpan Rp";
+            savePriceBtn.addEventListener("click", async () => {
+                await apiRequest("/api/saas/admin/pricing", {
+                    method: "POST",
+                    body: JSON.stringify({ id: it.id, tier: "paid", price_idr: Number(priceInp.value || 0) }),
+                });
+                fetchSaasAdmin();
+            });
+            acts.appendChild(toggleBtn);
+            acts.appendChild(priceInp);
+            acts.appendChild(savePriceBtn);
+            row.appendChild(top);
+            row.appendChild(acts);
+            saasPricingList.appendChild(row);
+        });
+    }
+
+    saasRefreshBtn?.addEventListener("click", fetchSaasAdmin);
+    saasSubTabs?.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".studio-cat-tab");
+        if (!btn) return;
+        const tab = btn.dataset.tab;
+        saasSubTabs.querySelectorAll(".studio-cat-tab").forEach((el) => el.classList.toggle("is-active", el === btn));
+        saasLicensesTab?.classList.toggle("is-hidden", tab !== "licenses");
+        saasPricingTab?.classList.toggle("is-hidden", tab !== "pricing");
+    });
+    saasCreateLicenseBtn?.addEventListener("click", async () => {
+        const sellerName = (saasSellerNameInput?.value || "").trim();
+        if (!sellerName) { setStatus("isi nama pembeli dlu"); return; }
+        try {
+            const res = await apiRequest("/api/saas/admin/licenses", {
+                method: "POST",
+                body: JSON.stringify({
+                    seller_name: sellerName,
+                    plan: saasPlanSelect?.value || "pro",
+                    max_servers: Number(saasMaxServersInput?.value || 1),
+                    expires_days: Number(saasDaysInput?.value || 0),
+                }),
+            });
+            if (saasNewKeyBox) {
+                saasNewKeyBox.textContent = "KEY BARU (simpan sekarang): " + res.license_key + " | Gunakan di server: /cosmetics license set " + res.license_key;
+                saasNewKeyBox.classList.remove("is-hidden");
+            }
+            if (saasSellerNameInput) saasSellerNameInput.value = "";
+            fetchSaasAdmin();
+        } catch (err) {
+            setStatus("buat lisensi gagal: " + err.message);
+        }
+    });
 
     // event listener UI Cosmetics Studio
     connectBtn?.addEventListener("click", fetchCatalog);
