@@ -257,14 +257,65 @@ export function initCosmeticsStudio(bridge) {
     const sellerCatalogSection = document.getElementById("sellerCatalogSection");
     const sellerFilterTabs = document.getElementById("sellerFilterTabs");
     const sellerItemsList = document.getElementById("sellerItemsList");
+    const workspaceNav = document.getElementById("workspaceNav");
+    const wsPanelTitle = document.getElementById("wsPanelTitle");
+    const wsPanelSubtitle = document.getElementById("wsPanelSubtitle");
+    const controlsPanelEl = document.getElementById("controls-panel");
+    const menuToggleEl = document.getElementById("menu-toggle");
+    const studioSubTabs = document.getElementById("studioSubTabs");
+    const studioSearchInput = document.getElementById("studioSearchInput");
+    const studioNotConnectedHint = document.getElementById("studioNotConnectedHint");
+    const saasLockedHint = document.getElementById("saasLockedHint");
 
     let connected = false;
     let catalogItems = [];
     let catalogCategories = {};
     let activeCategoryFilter = "ALL";
+    let activeSearchQuery = "";
     let sellerItems = [];
     let sellerFilter = "all";
     let sellerAuthed = false;
+
+    const WS_META = {
+        model: ["Model 3D", "Muat file lokal .json & .png"],
+        relay: ["Live Skin Relay", "Edit skin player online 2 arah"],
+        studio: ["Cosmetics Studio", "Kelola & edit 3D katalog server"],
+        saas: ["SaaS Admin", "Lisensi seller & katalog gratis/berbayar"],
+        store: ["Marketplace Seller", "Install kosmetik & build pack server"],
+    };
+
+    function setWorkspace(wsName) {
+        // ganti tab workspace utama biar tiap fitur rapi di tempatnya sendiri tanpa numpuk
+        const target = WS_META[wsName] ? wsName : "model";
+        workspaceNav?.querySelectorAll(".ws-tab").forEach((el) => el.classList.toggle("is-active", el.dataset.ws === target));
+        document.querySelectorAll(".ws-pane").forEach((el) => el.classList.toggle("is-active", el.dataset.ws === target));
+        if (wsPanelTitle) wsPanelTitle.textContent = WS_META[target][0];
+        if (wsPanelSubtitle) wsPanelSubtitle.textContent = WS_META[target][1];
+        if (controlsPanelEl?.classList.contains("hidden")) {
+            controlsPanelEl.classList.remove("hidden");
+            menuToggleEl?.classList.add("hidden");
+        }
+    }
+
+    function setStudioSubTab(stab) {
+        studioSubTabs?.querySelectorAll(".seg-tab").forEach((el) => el.classList.toggle("is-active", el.dataset.stab === stab));
+        document.getElementById("studioCatalogPane")?.classList.toggle("is-active", stab === "catalog");
+        document.getElementById("studioEditorPane")?.classList.toggle("is-active", stab === "editor");
+        document.getElementById("studioConnectPane")?.classList.toggle("is-active", stab === "connect");
+    }
+
+    workspaceNav?.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".ws-tab");
+        if (btn?.dataset.ws) setWorkspace(btn.dataset.ws);
+    });
+    studioSubTabs?.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".seg-tab");
+        if (btn?.dataset.stab) setStudioSubTab(btn.dataset.stab);
+    });
+    studioSearchInput?.addEventListener("input", () => {
+        activeSearchQuery = (studioSearchInput.value || "").trim().toLowerCase();
+        renderCatalogList();
+    });
     let playerGeoCache = null;
     let playerImgCache = null;
     let pollTimer = null;
@@ -499,10 +550,14 @@ export function initCosmeticsStudio(bridge) {
 
     function renderCatalogList() {
         if (!itemsList) return;
-        const filtered =
-            activeCategoryFilter === "ALL"
-                ? catalogItems
-                : catalogItems.filter((it) => it.category === activeCategoryFilter);
+        const filtered = catalogItems.filter((it) => {
+            if (activeCategoryFilter !== "ALL" && it.category !== activeCategoryFilter) return false;
+            if (activeSearchQuery) {
+                const hay = (String(it.name || "") + " " + String(it.id || "") + " " + String(it.category || "")).toLowerCase();
+                if (!hay.includes(activeSearchQuery)) return false;
+            }
+            return true;
+        });
         if (itemsCount) itemsCount.textContent = String(filtered.length);
         itemsList.innerHTML = "";
         if (filtered.length === 0) {
@@ -530,6 +585,7 @@ export function initCosmeticsStudio(bridge) {
             left.appendChild(meta);
             row.appendChild(left);
             row.addEventListener("click", () => {
+                setStudioSubTab("editor");
                 loadCatalogItem(item.id);
             });
             itemsList.appendChild(row);
@@ -581,9 +637,12 @@ export function initCosmeticsStudio(bridge) {
             if (data.categories) renderDynamicCategories(data.categories);
             if (catalogSection) catalogSection.classList.remove("is-hidden");
             if (saasSection) saasSection.classList.remove("is-hidden");
+            if (studioNotConnectedHint) studioNotConnectedHint.classList.add("is-hidden");
+            if (saasLockedHint) saasLockedHint.classList.add("is-hidden");
             renderCatalogList();
             updateButtons();
             setStatus("connected (" + catalogItems.length + " cosmetics, v" + (data.version || "?") + ")");
+            setStudioSubTab("catalog");
             fetchSaasAdmin();
             if (data.active_job && data.active_job.id) {
                 startJobPolling(data.active_job.id);
@@ -685,6 +744,7 @@ export function initCosmeticsStudio(bridge) {
         renderColorLayerInputs();
         renderCatalogList();
         updateButtons();
+        setStudioSubTab("editor");
         setStatus("mode kosmetik baru, pilih file bbmodel atau json");
     }
 
@@ -997,10 +1057,10 @@ export function initCosmeticsStudio(bridge) {
 
     saasRefreshBtn?.addEventListener("click", fetchSaasAdmin);
     saasSubTabs?.addEventListener("click", (ev) => {
-        const btn = ev.target.closest(".studio-cat-tab");
+        const btn = ev.target.closest(".studio-cat-tab, .seg-tab");
         if (!btn) return;
         const tab = btn.dataset.tab;
-        saasSubTabs.querySelectorAll(".studio-cat-tab").forEach((el) => el.classList.toggle("is-active", el === btn));
+        saasSubTabs.querySelectorAll(".studio-cat-tab, .seg-tab").forEach((el) => el.classList.toggle("is-active", el === btn));
         saasLicensesTab?.classList.toggle("is-hidden", tab !== "licenses");
         saasPricingTab?.classList.toggle("is-hidden", tab !== "pricing");
     });
@@ -1018,7 +1078,22 @@ export function initCosmeticsStudio(bridge) {
                 }),
             });
             if (saasNewKeyBox) {
-                saasNewKeyBox.textContent = "KEY BARU (simpan sekarang): " + res.license_key + " | Gunakan di server: /cosmetics license set " + res.license_key;
+                saasNewKeyBox.innerHTML = "";
+                const txt = document.createElement("div");
+                txt.textContent = "KEY BARU: " + res.license_key;
+                const cmd = document.createElement("div");
+                cmd.textContent = "/cosmetics license set " + res.license_key;
+                const cpBtn = document.createElement("button");
+                cpBtn.type = "button";
+                cpBtn.className = "mini-btn mini-btn-accent";
+                cpBtn.textContent = "Salin License Key";
+                cpBtn.addEventListener("click", () => {
+                    navigator.clipboard?.writeText(res.license_key);
+                    cpBtn.textContent = "Tersalin!";
+                });
+                saasNewKeyBox.appendChild(txt);
+                saasNewKeyBox.appendChild(cmd);
+                saasNewKeyBox.appendChild(cpBtn);
                 saasNewKeyBox.classList.remove("is-hidden");
             }
             if (saasSellerNameInput) saasSellerNameInput.value = "";
@@ -1298,12 +1373,20 @@ export function initCosmeticsStudio(bridge) {
         if (studioUrl || token || isLocalStudioHost) {
             panel.open = true;
             if (token) {
+                setWorkspace("studio");
                 fetchCatalog();
+            } else if (!licParam) {
+                setWorkspace("studio");
+                setStudioSubTab("connect");
             }
         }
         if (licParam && sellerPanel) {
             sellerPanel.open = true;
+            if (!token) setWorkspace("store");
             fetchSellerStore();
+        }
+        if (!token && !licParam && (params.get("server") || params.get("code"))) {
+            setWorkspace("relay");
         }
     }
 

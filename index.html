@@ -1,343 +1,399 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="google-site-verification" content="6XsekYSnrTKEjpIYOTa_YR50zl-dj4neqh1NeEKJlJI" />
         <meta
             name="description"
-            content="Bedrock 3D Model Lab - View and interact with 3D models in the browser. Built with WebGL/Three.js."
+            content="Bedrock 3D Model Lab - Interactive Minecraft Bedrock 3D Model, Skin Relay, Cosmetics Studio & SaaS Marketplace."
         />
         <meta
             name="keywords"
-            content="Bedrock3DLab, Minecraft Bedrock model editor, Minecraft Bedrock geometry renderer, 3D model renderer, bone editor, WebGL viewer, Three.js, Blockbench, Minecraft Skin Renderer"
+            content="Bedrock3DLab, Minecraft Bedrock model editor, Cosmetics Studio, WebGL viewer, Three.js, Blockbench, Minecraft Skin Renderer"
         />
         <meta name="author" content="Zulfahmi Fajri" />
-        <title>Bedrock 3D Model Lab</title>
+        <title>Bedrock3DLab Studio</title>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet" />
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
         <link rel="stylesheet" href="style.css" />
     </head>
     <body>
         <canvas id="c"></canvas>
-        <div id="menu-toggle" class="menu-toggle-button hidden">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+
+        <nav id="workspaceNav" class="workspace-nav" aria-label="Workspace navigation">
+            <button type="button" class="ws-tab is-active" data-ws="model">Model 3D</button>
+            <button type="button" class="ws-tab" data-ws="relay">Live Relay</button>
+            <button type="button" class="ws-tab" data-ws="studio">Studio</button>
+            <button type="button" class="ws-tab" data-ws="saas">SaaS Admin</button>
+            <button type="button" class="ws-tab" data-ws="store">Marketplace</button>
+        </nav>
+
+        <div id="menu-toggle" class="menu-toggle-button hidden" title="Buka Panel">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M4 6H20M4 12H20M4 18H20" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
         </div>
-        <div id="bone-menu-toggle" class="bone-toggle-button hidden">
-            <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-            >
-                <path
-                    d="M6.2 11.73c-1.34.82-2.2.2-2.2-1.23v-1c0-1.42.86-2.04 2.2-1.23l1.87 1.12c1.34.82 1.34 2.13 0 2.95l-1.87 1.12zM17.8 11.73c1.34.82 2.2.2 2.2-1.23v-1c0-1.42-.86-2.04-2.2-1.23l-1.87 1.12c-1.34.82-1.34 2.13 0 2.95l1.87 1.12zM9.96 11.5l4.08.98"
-                />
+
+        <div id="bone-menu-toggle" class="bone-toggle-button hidden" title="Bone Hierarchy">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6.2 11.73c-1.34.82-2.2.2-2.2-1.23v-1c0-1.42.86-2.04 2.2-1.23l1.87 1.12c1.34.82 1.34 2.13 0 2.95l-1.87 1.12zM17.8 11.73c-1.34.82-2.2.2-2.2-1.23v-1c0-1.42.86-2.04 2.2-1.23l1.87 1.12c1.34.82 1.34 2.13 0 2.95l-1.87 1.12zM9.96 11.5l4.08.98" />
             </svg>
         </div>
-        <div id="controls-panel" class="controls">
+
+        <aside id="controls-panel" class="controls">
             <div class="controls-header">
-                <div class="title">3D Model Lab Control</div>
-                <div id="close-controls" class="close-button">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                            d="M18 6L6 18M6 6L18 18"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                        />
+                <div class="brand-wrap">
+                    <span class="brand-dot"></span>
+                    <div>
+                        <div class="title" id="wsPanelTitle">Model 3D</div>
+                        <div class="subtitle" id="wsPanelSubtitle">Muat file lokal .json &amp; .png</div>
+                    </div>
+                </div>
+                <div id="close-controls" class="close-button" title="Tutup Panel">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M18 6L6 18M6 6L18 18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
                 </div>
             </div>
-            <div class="control-group">
-                <label class="group-label">Model Geometry</label>
-                <label for="jsonFile" class="file-trigger" id="jsonFile-label">Select File (.json)...</label>
-                <input type="file" id="jsonFile" accept=".json" />
-            </div>
-            <div class="control-group">
-                <label class="group-label">Model Texture</label>
-                <label for="textureFile" class="file-trigger" id="textureFile-label">Select File (.png)...</label>
-                <input type="file" id="textureFile" accept=".png" />
-            </div>
-            <div id="geometry-selector-group" class="control-group hidden">
-                <label class="group-label" for="geometrySelector">Select Geometry</label>
-                <select id="geometrySelector" class="geometry-selector"></select>
-            </div>
-            <div class="control-group">
-                <button id="loadBtn" class="action-button">Load Model</button>
-                <button id="exportJsonBtn" class="action-button">Export Edited JSON</button>
-                <button id="screenshotBtn" class="action-button">Take Screenshot</button>
-                <!-- <div id="bone-menu-container" class="control-group hidden">
-                    <label class="group-label">Bone Hierarchy</label>
-                    <div id="bone-list" class="bone-list-style"></div>
-                </div> -->
-            </div>
-            <details id="relayPanel" class="control-group relay-panel">
-                <summary class="group-label relay-summary">Bedrock3DLab Relay</summary>
-                <label class="relay-field">
-                    <span>Relay WS URL</span>
-                    <input
-                        id="relayUrlInput"
-                        type="text"
-                        placeholder="wss://bedrock3dlab-relay.zulfahmifjr.workers.dev/ws"
-                        autocomplete="off"
-                    />
-                </label>
-                <div class="relay-row">
-                    <label class="relay-field">
-                        <span>Server ID</span>
-                        <input
-                            id="relayServerIdInput"
-                            type="text"
-                            placeholder="srv_..."
-                            autocomplete="off"
-                        />
-                    </label>
-                    <label class="relay-field">
-                        <span>Pair Code</span>
-                        <input
-                            id="relayPairCodeInput"
-                            type="text"
-                            placeholder="XXXX-XXXX"
-                            autocomplete="off"
-                        />
-                    </label>
-                </div>
-                <div class="relay-actions">
-                    <button id="relayConnectBtn" class="action-button" type="button">Connect Relay</button>
-                    <button id="relayDisconnectBtn" class="action-button" type="button" disabled>Disconnect</button>
-                </div>
-                <p id="relayStatusText" class="relay-status">Relay: disconnected</p>
-                <div id="relayPayloadInfo" class="relay-payload-info is-hidden">
-                    <div class="relay-info-row">
-                        <span>Player</span>
-                        <strong id="relayPayloadPlayer" class="relay-scroll-value" title="-">-</strong>
-                    </div>
-                    <div class="relay-info-row">
-                        <span>Skin ID</span>
-                        <strong id="relayPayloadSkinId" class="relay-scroll-value" title="-">-</strong>
-                    </div>
-                    <div class="relay-info-row">
-                        <span>Texture size</span>
-                        <strong id="relayPayloadTextureSize" class="relay-scroll-value" title="-">-</strong>
-                    </div>
-                   <div class="relay-info-row">
-                        <span>Geometry</span>
-                        <strong id="relayPayloadGeometry" class="relay-scroll-value" title="-">-</strong>
-                    </div>
-                    <div class="relay-live-row">
-                        <label class="relay-live-toggle">
-                            <input id="relayLiveSyncToggle" type="checkbox" checked />
-                            <span>Live Sync</span>
-                        </label>
-                        <span id="relayPeersBadge" class="relay-peers-badge">1 device</span>
-                    </div>
-                    <div class="relay-skin-actions">
-                        <button id="relayApplyBtn" class="action-button" type="button" disabled>Apply to Server</button>
-                        <button id="relayRevertBtn" class="action-button" type="button" disabled>Revert Skin</button>
-                    </div>
-                </div>
-                <div id="relayPlayersInfo" class="relay-players-info is-hidden">
-                    <div class="relay-section-header">
-                        <span>Relay Players</span>
-                        <div class="relay-section-actions">
-                            <button id="relayRefreshPlayersBtn" class="relay-mini-button" type="button" disabled>Refresh</button>
-                            <strong id="relayPlayersCount">0</strong>
+
+            <div class="controls-body">
+                <!-- PANE 1: MODEL 3D LOKAL -->
+                <section class="ws-pane is-active" data-ws="model">
+                    <div class="ui-card">
+                        <div class="card-title">File Model Lokal</div>
+                        <div class="control-group">
+                            <label class="group-label">Model Geometry (.json)</label>
+                            <label for="jsonFile" class="file-trigger" id="jsonFile-label">Pilih File Geometry (.json)...</label>
+                            <input type="file" id="jsonFile" accept=".json" />
+                        </div>
+                        <div class="control-group">
+                            <label class="group-label">Model Texture (.png)</label>
+                            <label for="textureFile" class="file-trigger" id="textureFile-label">Pilih File Texture (.png)...</label>
+                            <input type="file" id="textureFile" accept=".png" />
+                        </div>
+                        <div id="geometry-selector-group" class="control-group hidden">
+                            <label class="group-label" for="geometrySelector">Pilih Geometry</label>
+                            <select id="geometrySelector" class="geometry-selector"></select>
                         </div>
                     </div>
-                    <div id="relayPlayersList" class="relay-players-list"></div>
-                </div>
-            </details>
-            <details id="cosmeticsStudioPanel" class="control-group relay-panel studio-panel">
-                <summary class="group-label relay-summary">Cosmetics Studio</summary>
-                <label class="relay-field">
-                    <span>Studio API URL</span>
-                    <input
-                        id="studioUrlInput"
-                        type="text"
-                        placeholder="https://43.156.152.8:8443/cosmetics-studio"
-                        autocomplete="off"
-                    />
-                </label>
-                <label class="relay-field">
-                    <span>Studio Token</span>
-                    <input
-                        id="studioTokenInput"
-                        type="password"
-                        placeholder="studio token..."
-                        autocomplete="off"
-                    />
-                </label>
-                <div class="relay-actions">
-                    <button id="studioConnectBtn" class="action-button" type="button">Connect Studio</button>
-                    <button id="studioSyncBtn" class="action-button" type="button" disabled>Sync Server</button>
-                </div>
-                <p id="studioStatusText" class="relay-status">Studio: disconnected</p>
-                <div id="studioCatalogSection" class="studio-section is-hidden">
-                    <div class="relay-section-header">
-                        <span>Server Cosmetics</span>
-                        <div class="relay-section-actions">
-                            <button id="studioRefreshBtn" class="relay-mini-button" type="button">Refresh</button>
-                            <button id="studioNewBtn" class="relay-mini-button" type="button">+ New</button>
-                            <strong id="studioItemsCount">0</strong>
+                    <div class="ui-card">
+                        <div class="card-title">Aksi Viewport</div>
+                        <div class="btn-stack">
+                            <button id="loadBtn" class="action-button btn-primary">Load Model</button>
+                            <div class="btn-grid-2">
+                                <button id="exportJsonBtn" class="action-button btn-secondary">Export JSON</button>
+                                <button id="screenshotBtn" class="action-button btn-secondary">Screenshot</button>
+                            </div>
                         </div>
                     </div>
-                    <div id="studioCategoryTabs" class="studio-cat-tabs">
-                        <button type="button" class="studio-cat-tab is-active" data-cat="ALL">All</button>
-                        <button type="button" class="studio-cat-tab" data-cat="Wing">Sayap</button>
-                        <button type="button" class="studio-cat-tab" data-cat="Cap">Topi</button>
-                        <button type="button" class="studio-cat-tab" data-cat="Tail">Ekor</button>
-                        <button type="button" class="studio-cat-tab" data-cat="Tool">Aksesori</button>
-                    </div>
-                    <div id="studioItemsList" class="relay-players-list studio-items-list"></div>
-                </div>
-                <div id="studioEditorSection" class="studio-section">
-                    <div class="relay-section-header">
-                        <span>Cosmetic Editor</span>
-                        <span id="studioModeBadge" class="relay-peers-badge">Local / New</span>
-                    </div>
-                    <div class="studio-import-row">
-                        <label for="studioModelFile" class="file-trigger studio-file-trigger" id="studioModelFileLabel">Import .bbmodel / .json...</label>
-                        <input type="file" id="studioModelFile" accept=".bbmodel,.json" />
-                    </div>
-                    <div class="studio-import-row">
-                        <label for="studioTextureFile" class="file-trigger studio-file-trigger" id="studioTextureFileLabel">Optional part_map / texture .png...</label>
-                        <input type="file" id="studioTextureFile" accept=".png" />
-                    </div>
-                    <label class="relay-field">
-                        <span>Cosmetic Name</span>
-                        <input id="studioNameInput" type="text" placeholder="Crystal Wing" maxlength="48" autocomplete="off" />
-                    </label>
-                    <div class="relay-row">
-                        <label class="relay-field">
-                            <span>Category</span>
-                            <select id="studioCategorySelect" class="studio-select">
-                                <option value="Wing">Wing (Sayap)</option>
-                                <option value="Cap">Cap (Topi)</option>
-                                <option value="Tail">Tail (Ekor)</option>
-                                <option value="Tool">Tool (Aksesori)</option>
-                            </select>
-                        </label>
-                        <label class="relay-field">
-                            <span>Posisi Tempel (Bone)</span>
-                            <select id="studioAttachSelect" class="studio-select">
-                                <option value="jacket">Punggung / Badan (jacket)</option>
-                                <option value="body">Badan Utama (body)</option>
-                                <option value="head">Kepala (head)</option>
-                                <option value="rightArm">Tangan Kanan (rightArm)</option>
-                                <option value="leftArm">Tangan Kiri (leftArm)</option>
-                                <option value="waist">Pinggang (waist)</option>
-                                <option value="rightLeg">Kaki Kanan (rightLeg)</option>
-                                <option value="leftLeg">Kaki Kiri (leftLeg)</option>
-                            </select>
-                        </label>
-                    </div>
-                    <p class="studio-hint">Posisi Tempel = bagian tubuh player tempat kosmetik menempel &amp; ikut bergerak.</p>
-                    <div class="studio-colors-header">
-                        <span>Color Layers</span>
-                        <div class="relay-section-actions">
-                            <button id="studioAddColorBtn" class="relay-mini-button" type="button">+ Color</button>
-                            <button id="studioRemoveColorBtn" class="relay-mini-button" type="button">- Color</button>
-                        </div>
-                    </div>
-                    <div id="studioColorLayers" class="studio-color-layers"></div>
-                    <p class="studio-hint">Publish &amp; Sync otomatis menggabungkan cube 1x1x1, merender ulang pratinjau 2D, memperbarui UI/pack, dan memberi notifikasi rejoin ke player yg sedang online.</p>
-                    <div class="relay-skin-actions">
-                        <button id="studioPublishBtn" class="action-button" type="button" disabled>Publish &amp; Sync</button>
-                        <button id="studioDeleteBtn" class="action-button" type="button" disabled>Delete Item</button>
-                    </div>
-                    <p id="studioJobStatus" class="relay-status studio-job-status is-hidden"></p>
-                </div>
-                <div id="studioSaasSection" class="studio-section is-hidden">
-                    <div class="relay-section-header">
-                        <span>SaaS Lisensi &amp; Store</span>
-                        <div class="relay-section-actions">
-                            <button id="saasRefreshBtn" class="relay-mini-button" type="button">Refresh</button>
-                        </div>
-                    </div>
-                    <div id="saasSubTabs" class="studio-cat-tabs">
-                        <button type="button" class="studio-cat-tab is-active" data-tab="licenses">Lisensi Seller</button>
-                        <button type="button" class="studio-cat-tab" data-tab="pricing">Gratis / Berbayar</button>
-                    </div>
-                    <div id="saasLicensesTab" class="saas-tab-body">
-                        <label class="relay-field">
-                            <span>Nama Pembeli / Server</span>
-                            <input id="saasSellerNameInput" type="text" placeholder="Contoh: Server SkyBlock ID" maxlength="64" autocomplete="off" />
-                        </label>
-                        <div class="relay-row">
+                </section>
+
+                <!-- PANE 2: LIVE SKIN RELAY -->
+                <section class="ws-pane" data-ws="relay">
+                    <details id="relayPanel" class="plain-details" open>
+                        <summary class="sr-only">Bedrock3DLab Relay</summary>
+                        <div class="ui-card">
+                            <div class="card-title">Koneksi Server Relay</div>
                             <label class="relay-field">
-                                <span>Paket</span>
-                                <select id="saasPlanSelect" class="studio-select">
-                                    <option value="free">Free (Gratis saja)</option>
-                                    <option value="pro" selected>Pro (Gratis + Beli Satuan)</option>
-                                    <option value="enterprise">Enterprise (Semua Akses)</option>
-                                </select>
+                                <span>Relay WS URL</span>
+                                <input id="relayUrlInput" type="text" placeholder="wss://bedrock3dlab-relay.zulfahmifjr.workers.dev/ws" autocomplete="off" />
                             </label>
+                            <div class="relay-row">
+                                <label class="relay-field">
+                                    <span>Server ID</span>
+                                    <input id="relayServerIdInput" type="text" placeholder="srv_..." autocomplete="off" />
+                                </label>
+                                <label class="relay-field">
+                                    <span>Pair Code</span>
+                                    <input id="relayPairCodeInput" type="text" placeholder="XXXX-XXXX" autocomplete="off" />
+                                </label>
+                            </div>
+                            <div class="btn-grid-2 mt-8">
+                                <button id="relayConnectBtn" class="action-button btn-primary" type="button">Connect</button>
+                                <button id="relayDisconnectBtn" class="action-button btn-secondary" type="button" disabled>Disconnect</button>
+                            </div>
+                            <p id="relayStatusText" class="status-pill">Relay: disconnected</p>
+                        </div>
+
+                        <div id="relayPayloadInfo" class="ui-card relay-payload-info is-hidden">
+                            <div class="card-title">Skin Player Aktif</div>
+                            <div class="info-kv"><span>Player</span><strong id="relayPayloadPlayer" class="relay-scroll-value">-</strong></div>
+                            <div class="info-kv"><span>Skin ID</span><strong id="relayPayloadSkinId" class="relay-scroll-value">-</strong></div>
+                            <div class="info-kv"><span>Texture</span><strong id="relayPayloadTextureSize" class="relay-scroll-value">-</strong></div>
+                            <div class="info-kv"><span>Geometry</span><strong id="relayPayloadGeometry" class="relay-scroll-value">-</strong></div>
+                            <div class="relay-live-row">
+                                <label class="relay-live-toggle">
+                                    <input id="relayLiveSyncToggle" type="checkbox" checked />
+                                    <span>Live Sync 2-Arah</span>
+                                </label>
+                                <span id="relayPeersBadge" class="badge-blue">1 device</span>
+                            </div>
+                            <div class="btn-grid-2 mt-8">
+                                <button id="relayApplyBtn" class="action-button btn-success" type="button" disabled>Apply ke Server</button>
+                                <button id="relayRevertBtn" class="action-button btn-warning" type="button" disabled>Revert Skin</button>
+                            </div>
+                        </div>
+
+                        <div id="relayPlayersInfo" class="ui-card relay-players-info is-hidden">
+                            <div class="card-header-row">
+                                <span class="card-title mb-0">Player Online</span>
+                                <div class="inline-actions">
+                                    <button id="relayRefreshPlayersBtn" class="mini-btn" type="button" disabled>Refresh</button>
+                                    <span id="relayPlayersCount" class="count-pill">0</span>
+                                </div>
+                            </div>
+                            <div id="relayPlayersList" class="scroll-list"></div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- PANE 3: COSMETICS STUDIO (OWNER) -->
+                <section class="ws-pane" data-ws="studio">
+                    <details id="cosmeticsStudioPanel" class="plain-details" open>
+                        <summary class="sr-only">Cosmetics Studio</summary>
+
+                        <div id="studioSubTabs" class="seg-tabs">
+                            <button type="button" class="seg-tab is-active" data-stab="catalog">Katalog</button>
+                            <button type="button" class="seg-tab" data-stab="editor">Editor 3D</button>
+                            <button type="button" class="seg-tab" data-stab="connect">Koneksi</button>
+                        </div>
+
+                        <p id="studioStatusText" class="status-pill">Studio: belum terhubung</p>
+                        <p id="studioJobStatus" class="job-banner is-hidden"></p>
+
+                        <!-- Sub-tab: Katalog -->
+                        <div id="studioCatalogPane" class="sub-pane is-active">
+                            <div id="studioCatalogSection" class="ui-card is-hidden">
+                                <div class="card-header-row">
+                                    <span class="card-title mb-0">Katalog Server</span>
+                                    <div class="inline-actions">
+                                        <button id="studioRefreshBtn" class="mini-btn" type="button">Refresh</button>
+                                        <button id="studioNewBtn" class="mini-btn mini-btn-accent" type="button">+ Baru</button>
+                                        <span id="studioItemsCount" class="count-pill">0</span>
+                                    </div>
+                                </div>
+                                <input id="studioSearchInput" class="search-input" type="text" placeholder="Cari kosmetik..." autocomplete="off" />
+                                <div id="studioCategoryTabs" class="chip-row">
+                                    <button type="button" class="studio-cat-tab is-active" data-cat="ALL">Semua</button>
+                                    <button type="button" class="studio-cat-tab" data-cat="Wing">Sayap</button>
+                                    <button type="button" class="studio-cat-tab" data-cat="Cap">Topi</button>
+                                    <button type="button" class="studio-cat-tab" data-cat="Tail">Ekor</button>
+                                    <button type="button" class="studio-cat-tab" data-cat="Tool">Aksesori</button>
+                                </div>
+                                <div id="studioItemsList" class="scroll-list tall-list"></div>
+                            </div>
+                            <div id="studioNotConnectedHint" class="ui-card empty-hint">
+                                <div class="card-title">Hubungkan Server Altay</div>
+                                <p class="studio-hint">Buka tab <strong>Koneksi</strong> atau klik link dari <code>/cosmetics studio</code> di dalam server untuk mengelola katalog kosmetik secara live.</p>
+                            </div>
+                        </div>
+
+                        <!-- Sub-tab: Editor 3D -->
+                        <div id="studioEditorPane" class="sub-pane">
+                            <div id="studioEditorSection" class="ui-card">
+                                <div class="card-header-row">
+                                    <span class="card-title mb-0">Editor Kosmetik</span>
+                                    <span id="studioModeBadge" class="badge-blue">Baru / Lokal</span>
+                                </div>
+
+                                <div class="btn-grid-2 mt-8">
+                                    <label for="studioModelFile" class="file-trigger compact-trigger" id="studioModelFileLabel">Import .bbmodel/.json</label>
+                                    <input type="file" id="studioModelFile" accept=".bbmodel,.json" />
+                                    <label for="studioTextureFile" class="file-trigger compact-trigger" id="studioTextureFileLabel">Tekstur .png (Opsional)</label>
+                                    <input type="file" id="studioTextureFile" accept=".png" />
+                                </div>
+
+                                <label class="relay-field">
+                                    <span>Nama Kosmetik</span>
+                                    <input id="studioNameInput" type="text" placeholder="Contoh: Crystal Wing" maxlength="48" autocomplete="off" />
+                                </label>
+
+                                <div class="relay-row">
+                                    <label class="relay-field">
+                                        <span>Kategori</span>
+                                        <select id="studioCategorySelect" class="studio-select">
+                                            <option value="Wing">Wing (Sayap)</option>
+                                            <option value="Cap">Cap (Topi)</option>
+                                            <option value="Tail">Tail (Ekor)</option>
+                                            <option value="Tool">Tool (Aksesori)</option>
+                                        </select>
+                                    </label>
+                                    <label class="relay-field">
+                                        <span>Posisi Tempel</span>
+                                        <select id="studioAttachSelect" class="studio-select">
+                                            <option value="jacket">Punggung / Badan (jacket)</option>
+                                            <option value="body">Badan Utama (body)</option>
+                                            <option value="head">Kepala (head)</option>
+                                            <option value="rightArm">Tangan Kanan (rightArm)</option>
+                                            <option value="leftArm">Tangan Kiri (leftArm)</option>
+                                            <option value="waist">Pinggang (waist)</option>
+                                            <option value="rightLeg">Kaki Kanan (rightLeg)</option>
+                                            <option value="leftLeg">Kaki Kiri (leftLeg)</option>
+                                        </select>
+                                    </label>
+                                </div>
+                                <p class="studio-hint">Bagian tubuh player tempat kosmetik menempel &amp; ikut bergerak.</p>
+
+                                <div class="card-header-row mt-10">
+                                    <span class="group-label">Layer Warna</span>
+                                    <div class="inline-actions">
+                                        <button id="studioAddColorBtn" class="mini-btn" type="button">+ Warna</button>
+                                        <button id="studioRemoveColorBtn" class="mini-btn" type="button">- Warna</button>
+                                    </div>
+                                </div>
+                                <div id="studioColorLayers" class="studio-color-layers"></div>
+
+                                <p class="studio-hint mt-8">Publish otomatis mengoptimasi model, merender pratinjau 2D, memperbarui pack terenkripsi, dan menyinkronkan ke server Altay.</p>
+
+                                <div class="btn-grid-2 mt-8">
+                                    <button id="studioPublishBtn" class="action-button btn-success" type="button" disabled>Publish &amp; Sync</button>
+                                    <button id="studioDeleteBtn" class="action-button btn-danger" type="button" disabled>Hapus Item</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Sub-tab: Koneksi -->
+                        <div id="studioConnectPane" class="sub-pane">
+                            <div class="ui-card">
+                                <div class="card-title">Koneksi Cosmetics Studio</div>
+                                <label class="relay-field">
+                                    <span>Studio API URL</span>
+                                    <input id="studioUrlInput" type="text" placeholder="https://43.156.152.8:8443/cosmetics-studio" autocomplete="off" />
+                                </label>
+                                <label class="relay-field">
+                                    <span>Admin Studio Token</span>
+                                    <input id="studioTokenInput" type="password" placeholder="Masukkan token dari /cosmetics studio..." autocomplete="off" />
+                                </label>
+                                <div class="btn-grid-2 mt-8">
+                                    <button id="studioConnectBtn" class="action-button btn-primary" type="button">Hubungkan</button>
+                                    <button id="studioSyncBtn" class="action-button btn-info" type="button" disabled>Sync Server</button>
+                                </div>
+                                <p class="studio-hint mt-8">Jalankan <code>/cosmetics studio</code> di server Altay untuk link login otomatis.</p>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- PANE 4: SAAS ADMIN (LISENSI & HARGA) -->
+                <section class="ws-pane" data-ws="saas">
+                    <div id="studioSaasSection" class="is-hidden">
+                        <div class="card-header-row mb-8">
+                            <div id="saasSubTabs" class="seg-tabs flex-1">
+                                <button type="button" class="seg-tab is-active" data-tab="licenses">Lisensi Seller</button>
+                                <button type="button" class="seg-tab" data-tab="pricing">Gratis / Berbayar</button>
+                            </div>
+                            <button id="saasRefreshBtn" class="mini-btn" type="button">Refresh</button>
+                        </div>
+
+                        <div id="saasLicensesTab" class="saas-tab-body">
+                            <div class="ui-card">
+                                <div class="card-title">Buat Lisensi Pembeli Baru</div>
+                                <label class="relay-field">
+                                    <span>Nama Pembeli / Server</span>
+                                    <input id="saasSellerNameInput" type="text" placeholder="Contoh: SkyBlock Nusantara" maxlength="64" autocomplete="off" />
+                                </label>
+                                <div class="relay-row">
+                                    <label class="relay-field">
+                                        <span>Paket</span>
+                                        <select id="saasPlanSelect" class="studio-select">
+                                            <option value="free">Free (Gratis)</option>
+                                            <option value="pro" selected>Pro (Beli Satuan)</option>
+                                            <option value="enterprise">Enterprise (Semua)</option>
+                                        </select>
+                                    </label>
+                                    <label class="relay-field">
+                                        <span>Max Server</span>
+                                        <input id="saasMaxServersInput" type="number" min="1" max="20" value="1" />
+                                    </label>
+                                </div>
+                                <label class="relay-field">
+                                    <span>Durasi Hari (0 = Selamanya)</span>
+                                    <input id="saasDaysInput" type="number" min="0" max="3650" value="30" />
+                                </label>
+                                <button id="saasCreateLicenseBtn" class="action-button btn-success full-btn mt-8" type="button">+ Buat License Key</button>
+                                <div id="saasNewKeyBox" class="saas-new-key is-hidden"></div>
+                            </div>
+
+                            <div class="ui-card mt-10">
+                                <div class="card-title">Daftar Lisensi Aktif</div>
+                                <div id="saasLicensesList" class="scroll-list med-list"></div>
+                            </div>
+                        </div>
+
+                        <div id="saasPricingTab" class="saas-tab-body is-hidden">
+                            <div class="ui-card">
+                                <div class="card-title">Atur Katalog Gratis &amp; Berbayar</div>
+                                <div id="saasPricingList" class="scroll-list tall-list"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="saasLockedHint" class="ui-card empty-hint">
+                        <div class="card-title">Khusus Admin / Owner</div>
+                        <p class="studio-hint">Hubungkan <strong>Admin Studio Token</strong> di tab <strong>Studio → Koneksi</strong> terlebih dahulu untuk membuat lisensi seller dan mengatur harga kosmetik.</p>
+                    </div>
+                </section>
+
+                <!-- PANE 5: MARKETPLACE SELLER (PEMBELI) -->
+                <section class="ws-pane" data-ws="store">
+                    <details id="sellerStorePanel" class="plain-details" open>
+                        <summary class="sr-only">Marketplace Seller</summary>
+                        <div class="ui-card">
+                            <div class="card-title">Login Pembeli / Seller</div>
                             <label class="relay-field">
-                                <span>Max Server</span>
-                                <input id="saasMaxServersInput" type="number" min="1" max="20" value="1" />
+                                <span>License Key Server</span>
+                                <input id="sellerLicenseInput" type="password" placeholder="COS-XXXX-XXXX-XXXX-XXXX" autocomplete="off" />
                             </label>
+                            <div class="btn-grid-2 mt-8">
+                                <button id="sellerLoginBtn" class="action-button btn-primary" type="button">Masuk Store</button>
+                                <button id="sellerBuildPackBtn" class="action-button btn-success" type="button" disabled>Build Pack</button>
+                            </div>
+                            <p id="sellerStatusText" class="status-pill">Store: masukkan license key</p>
                         </div>
-                        <label class="relay-field">
-                            <span>Durasi Hari (0 = Selamanya)</span>
-                            <input id="saasDaysInput" type="number" min="0" max="3650" value="30" />
-                        </label>
-                        <div class="relay-actions">
-                            <button id="saasCreateLicenseBtn" class="action-button" type="button">Buat License Key</button>
+
+                        <div id="sellerCatalogSection" class="ui-card mt-10 is-hidden">
+                            <div class="card-title">Etalase Kosmetik</div>
+                            <div id="sellerFilterTabs" class="chip-row">
+                                <button type="button" class="studio-cat-tab is-active" data-filter="all">Semua</button>
+                                <button type="button" class="studio-cat-tab" data-filter="free">Gratis</button>
+                                <button type="button" class="studio-cat-tab" data-filter="paid">Berbayar</button>
+                                <button type="button" class="studio-cat-tab" data-filter="installed">Terpasang</button>
+                            </div>
+                            <div id="sellerItemsList" class="scroll-list tall-list"></div>
                         </div>
-                        <div id="saasNewKeyBox" class="saas-new-key is-hidden"></div>
-                        <div id="saasLicensesList" class="relay-players-list studio-items-list"></div>
-                    </div>
-                    <div id="saasPricingTab" class="saas-tab-body is-hidden">
-                        <div id="saasPricingList" class="relay-players-list studio-items-list"></div>
-                    </div>
-                </div>
-            </details>
-            <details id="sellerStorePanel" class="control-group relay-panel studio-panel">
-                <summary class="group-label relay-summary">Marketplace Seller</summary>
-                <label class="relay-field">
-                    <span>License Key Seller</span>
-                    <input
-                        id="sellerLicenseInput"
-                        type="password"
-                        placeholder="COS-XXXX-XXXX-XXXX-XXXX"
-                        autocomplete="off"
-                    />
-                </label>
-                <div class="relay-actions">
-                    <button id="sellerLoginBtn" class="action-button" type="button">Masuk Store</button>
-                    <button id="sellerBuildPackBtn" class="action-button" type="button" disabled>Build Pack</button>
-                </div>
-                <p id="sellerStatusText" class="relay-status">Store: belum login</p>
-                <div id="sellerCatalogSection" class="studio-section is-hidden">
-                    <div id="sellerFilterTabs" class="studio-cat-tabs">
-                        <button type="button" class="studio-cat-tab is-active" data-filter="all">Semua</button>
-                        <button type="button" class="studio-cat-tab" data-filter="free">Gratis</button>
-                        <button type="button" class="studio-cat-tab" data-filter="paid">Berbayar</button>
-                        <button type="button" class="studio-cat-tab" data-filter="installed">Terpasang</button>
-                    </div>
-                    <div id="sellerItemsList" class="relay-players-list studio-items-list"></div>
-                </div>
-            </details>
-        </div>
-        <div id="bone-menu-container" class="bone-panel hidden">
+                    </details>
+                </section>
+            </div>
+        </aside>
+
+        <aside id="bone-menu-container" class="bone-panel hidden">
             <div class="controls-header">
-                <div class="title">Bone Hierarchy</div>
-            </div>
-            <div id="close-bone-panel" class="close-button">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M18 6L6 18M6 6L18 18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
+                <div class="brand-wrap">
+                    <div>
+                        <div class="title">Bone Hierarchy</div>
+                        <div class="subtitle">Klik bone untuk edit posisi/rotasi</div>
+                    </div>
+                </div>
+                <div id="close-bone-panel" class="close-button" title="Tutup Bone Panel">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M18 6L6 18M6 6L18 18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </div>
             </div>
             <div id="bone-list" class="bone-list-style"></div>
+        </aside>
+
+        <div id="viewportShortcuts" class="viewport-shortcuts">
+            <span><kbd>W</kbd> Geser</span>
+            <span><kbd>E</kbd> Putar</span>
+            <span><kbd>R</kbd> Skala</span>
+            <span><kbd>Q</kbd> Lokal/Dunia</span>
+            <span><kbd>Ctrl+Z</kbd> Undo</span>
+            <span><kbd>Esc</kbd> Lepas</span>
         </div>
+
         <script type="importmap">
             {
                 "imports": {
@@ -346,7 +402,6 @@
                 }
             }
         </script>
-
         <script type="module" src="./main.js"></script>
     </body>
 </html>
