@@ -19,16 +19,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: "npm"
 
       - name: Install frontend dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Typecheck Svelte and TypeScript
         run: npm run check
@@ -39,7 +39,7 @@ jobs:
       - name: Install and test Cloudflare Relay worker
         working-directory: relay
         run: |
-          npm ci
+          npm ci --no-audit --no-fund
           npx vitest run
 
       - name: Setup Pages
