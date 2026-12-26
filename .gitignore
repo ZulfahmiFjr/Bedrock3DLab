@@ -1,3 +1,5 @@
+node_modules/
+dist/
 relay/node_modules/
 relay/.wrangler/
 relay/.dev.vars

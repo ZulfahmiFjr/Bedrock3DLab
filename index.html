@@ -1,187 +1,28 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="dark">
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="google-site-verification" content="6XsekYSnrTKEjpIYOTa_YR50zl-dj4neqh1NeEKJlJI" />
         <meta
             name="description"
-            content="Bedrock3DLab - Interactive Minecraft Bedrock 3D Model Viewer, Bone Editor & 2-Way Live Skin Relay."
+            content="Bedrock3DLab - Interactive Minecraft Bedrock 3D Model Workbench, Bone Editor & 2-Way Live Skin Relay."
         />
         <meta
             name="keywords"
-            content="Bedrock3DLab, Minecraft Bedrock model editor, Live Skin Relay, WebGL viewer, Three.js, Blockbench, Minecraft Skin Renderer"
+            content="Bedrock3DLab, Minecraft Bedrock model editor, Live Skin Relay, WebGL2, Three.js, Svelte, Minecraft Skin Renderer"
         />
-        <meta name="author" content="Zulfahmi Fajri" />
+        <meta name="author" content="ZulfahmiFjr" />
         <title>Bedrock3DLab</title>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-        <link rel="stylesheet" href="style.css" />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+            rel="stylesheet"
+        />
     </head>
     <body>
-        <canvas id="c"></canvas>
-
-        <nav id="workspaceNav" class="workspace-nav" aria-label="Workspace navigation">
-            <button type="button" class="ws-tab is-active" data-ws="model">Model 3D</button>
-            <button type="button" class="ws-tab" data-ws="relay">Live Relay</button>
-        </nav>
-
-        <div id="menu-toggle" class="menu-toggle-button hidden" title="Buka Panel">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M4 6H20M4 12H20M4 18H20" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-        </div>
-
-        <div id="bone-menu-toggle" class="bone-toggle-button hidden" title="Bone Hierarchy">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M6.2 11.73c-1.34.82-2.2.2-2.2-1.23v-1c0-1.42.86-2.04 2.2-1.23l1.87 1.12c1.34.82 1.34 2.13 0 2.95l-1.87 1.12zM17.8 11.73c-1.34.82-2.2.2-2.2-1.23v-1c0-1.42.86-2.04 2.2-1.23l1.87 1.12c1.34.82 1.34 2.13 0 2.95l-1.87 1.12zM9.96 11.5l4.08.98" />
-            </svg>
-        </div>
-
-        <aside id="controls-panel" class="controls">
-            <div class="controls-header">
-                <div class="brand-wrap">
-                    <span class="brand-dot"></span>
-                    <div>
-                        <div class="title" id="wsPanelTitle">Model 3D</div>
-                        <div class="subtitle" id="wsPanelSubtitle">Muat file lokal .json &amp; .png</div>
-                    </div>
-                </div>
-                <div id="close-controls" class="close-button" title="Tutup Panel">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M18 6L6 18M6 6L18 18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                </div>
-            </div>
-
-            <div class="controls-body">
-                <!-- PANE 1: MODEL 3D LOKAL -->
-                <section class="ws-pane is-active" data-ws="model">
-                    <div class="ui-card">
-                        <div class="card-title">File Model Lokal</div>
-                        <div class="control-group">
-                            <label class="group-label">Model Geometry (.json)</label>
-                            <label for="jsonFile" class="file-trigger" id="jsonFile-label">Pilih File Geometry (.json)...</label>
-                            <input type="file" id="jsonFile" accept=".json" />
-                        </div>
-                        <div class="control-group">
-                            <label class="group-label">Model Texture (.png)</label>
-                            <label for="textureFile" class="file-trigger" id="textureFile-label">Pilih File Texture (.png)...</label>
-                            <input type="file" id="textureFile" accept=".png" />
-                        </div>
-                        <div id="geometry-selector-group" class="control-group hidden">
-                            <label class="group-label" for="geometrySelector">Pilih Geometry</label>
-                            <select id="geometrySelector" class="geometry-selector"></select>
-                        </div>
-                    </div>
-                    <div class="ui-card">
-                        <div class="card-title">Aksi Viewport</div>
-                        <div class="btn-stack">
-                            <button id="loadBtn" class="action-button btn-primary">Load Model</button>
-                            <div class="btn-grid-2">
-                                <button id="exportJsonBtn" class="action-button btn-secondary">Export JSON</button>
-                                <button id="screenshotBtn" class="action-button btn-secondary">Screenshot</button>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- PANE 2: LIVE SKIN RELAY -->
-                <section class="ws-pane" data-ws="relay">
-                    <details id="relayPanel" class="plain-details" open>
-                        <summary class="sr-only">Bedrock3DLab Relay</summary>
-                        <div class="ui-card">
-                            <div class="card-title">Koneksi Server Relay</div>
-                            <label class="relay-field">
-                                <span>Relay WS URL</span>
-                                <input id="relayUrlInput" type="text" placeholder="wss://bedrock3dlab-relay.zulfahmifjr.workers.dev/ws" autocomplete="off" />
-                            </label>
-                            <div class="relay-row">
-                                <label class="relay-field">
-                                    <span>Server ID</span>
-                                    <input id="relayServerIdInput" type="text" placeholder="srv_..." autocomplete="off" />
-                                </label>
-                                <label class="relay-field">
-                                    <span>Pair Code</span>
-                                    <input id="relayPairCodeInput" type="text" placeholder="XXXX-XXXX" autocomplete="off" />
-                                </label>
-                            </div>
-                            <div class="btn-grid-2 mt-8">
-                                <button id="relayConnectBtn" class="action-button btn-primary" type="button">Connect</button>
-                                <button id="relayDisconnectBtn" class="action-button btn-secondary" type="button" disabled>Disconnect</button>
-                            </div>
-                            <p id="relayStatusText" class="status-pill">Relay: disconnected</p>
-                        </div>
-
-                        <div id="relayPayloadInfo" class="ui-card relay-payload-info is-hidden">
-                            <div class="card-title">Skin Player Aktif</div>
-                            <div class="info-kv"><span>Player</span><strong id="relayPayloadPlayer" class="relay-scroll-value">-</strong></div>
-                            <div class="info-kv"><span>Skin ID</span><strong id="relayPayloadSkinId" class="relay-scroll-value">-</strong></div>
-                            <div class="info-kv"><span>Texture</span><strong id="relayPayloadTextureSize" class="relay-scroll-value">-</strong></div>
-                            <div class="info-kv"><span>Geometry</span><strong id="relayPayloadGeometry" class="relay-scroll-value">-</strong></div>
-                            <div class="relay-live-row">
-                                <label class="relay-live-toggle">
-                                    <input id="relayLiveSyncToggle" type="checkbox" checked />
-                                    <span>Live Sync 2-Arah</span>
-                                </label>
-                                <span id="relayPeersBadge" class="badge-blue">1 device</span>
-                            </div>
-                            <div class="btn-grid-2 mt-8">
-                                <button id="relayApplyBtn" class="action-button btn-success" type="button" disabled>Apply ke Server</button>
-                                <button id="relayRevertBtn" class="action-button btn-warning" type="button" disabled>Revert Skin</button>
-                            </div>
-                        </div>
-
-                        <div id="relayPlayersInfo" class="ui-card relay-players-info is-hidden">
-                            <div class="card-header-row">
-                                <span class="card-title mb-0">Player Online</span>
-                                <div class="inline-actions">
-                                    <button id="relayRefreshPlayersBtn" class="mini-btn" type="button" disabled>Refresh</button>
-                                    <span id="relayPlayersCount" class="count-pill">0</span>
-                                </div>
-                            </div>
-                            <div id="relayPlayersList" class="scroll-list"></div>
-                        </div>
-                    </details>
-                </section>
-            </div>
-        </aside>
-
-        <aside id="bone-menu-container" class="bone-panel hidden">
-            <div class="controls-header">
-                <div class="brand-wrap">
-                    <div>
-                        <div class="title">Bone Hierarchy</div>
-                        <div class="subtitle">Klik bone untuk edit posisi/rotasi</div>
-                    </div>
-                </div>
-                <div id="close-bone-panel" class="close-button" title="Tutup Bone Panel">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M18 6L6 18M6 6L18 18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                </div>
-            </div>
-            <div id="bone-list" class="bone-list-style"></div>
-        </aside>
-
-        <div id="viewportShortcuts" class="viewport-shortcuts">
-            <span><kbd>W</kbd> Geser</span>
-            <span><kbd>E</kbd> Putar</span>
-            <span><kbd>R</kbd> Skala</span>
-            <span><kbd>Q</kbd> Lokal/Dunia</span>
-            <span><kbd>Ctrl+Z</kbd> Undo</span>
-            <span><kbd>Esc</kbd> Lepas</span>
-        </div>
-
-        <script type="importmap">
-            {
-                "imports": {
-                    "three": "https://unpkg.com/three@0.165.0/build/three.module.js",
-                    "three/addons/": "https://unpkg.com/three@0.165.0/examples/jsm/"
-                }
-            }
-        </script>
-        <script type="module" src="./main.js"></script>
+        <div id="app"></div>
+        <script type="module" src="/src/main.ts"></script>
     </body>
 </html>

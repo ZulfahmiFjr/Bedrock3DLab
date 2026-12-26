@@ -1,0 +1,31 @@
+export type TransformTool = "select" | "translate" | "rotate" | "scale";
+export type TransformSpace = "local" | "world";
+export type ShadingMode = "minecraft" | "flat" | "solid" | "uv" | "wireframe";
+export type CameraProjection = "perspective" | "orthographic";
+export type RightTab = "inspector" | "relay";
+export type AxisSnapTarget = "+x" | "-x" | "+y" | "-y" | "+z" | "-z" | "home";
+
+export interface ModelStats {
+    boneCount: number;
+    cubeCount: number;
+    textureWidth: number;
+    textureHeight: number;
+    uvMode: "box" | "per-face" | "mixed" | "none";
+    formatVersion: string;
+}
+
+export interface ToastItem {
+    id: number;
+    kind: "info" | "success" | "warning" | "error";
+    message: string;
+}
+
+export interface AxisProjection {
+    id: AxisSnapTarget;
+    label: string;
+    x: number;
+    y: number;
+    z: number;
+    color: string;
+    positive: boolean;
+}

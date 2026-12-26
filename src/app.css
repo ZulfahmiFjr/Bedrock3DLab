@@ -1,0 +1,204 @@
+:root {
+    --bg-void: #0f1013;
+    --bg-bar: #15171c;
+    --bg-panel: #191c22;
+    --bg-elevated: #20242c;
+    --bg-input: #111318;
+    --bg-hover: #262b35;
+    --bg-selected: #213452;
+    --border: #262a34;
+    --border-strong: #363c4a;
+    --text: #e5e7ec;
+    --text-muted: #8c93a3;
+    --text-dim: #5e6575;
+    --accent: #4c8bf5;
+    --accent-hover: #629bf7;
+    --axis-x: #e05555;
+    --axis-y: #55b864;
+    --axis-z: #4c8bf5;
+    --ok: #3fb968;
+    --warn: #d99b38;
+    --err: #e05555;
+    --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--bg-void);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+}
+
+button,
+input,
+select {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+}
+
+input,
+select {
+    user-select: text;
+}
+
+.mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+/* scrollbar tipis netral khas software desktop */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #2f3440;
+    border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #434a5b;
+}
+
+/* utilitas tombol datar presisi tanpa gradient */
+.wb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.wb-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: #485063;
+}
+
+.wb-btn:active:not(:disabled) {
+    background: #1c2028;
+}
+
+.wb-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.wb-btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+.wb-btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.wb-btn-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-muted);
+}
+
+.wb-btn-ghost:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: transparent;
+    color: var(--text);
+}
+
+.wb-btn-ghost.is-active {
+    background: var(--bg-selected);
+    border-color: rgba(76, 139, 245, 0.45);
+    color: #ffffff;
+}
+
+.wb-input,
+.wb-select {
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+    color: var(--text);
+    font-size: 11.5px;
+    outline: none;
+    transition: border-color 0.12s ease;
+}
+
+.wb-input:focus,
+.wb-select:focus {
+    border-color: var(--accent);
+}
+
+.wb-select option {
+    background: var(--bg-panel);
+    color: var(--text);
+}
+
+.wb-section {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wb-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.wb-section-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.wb-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.wb-field-label {
+    font-size: 11px;
+    color: var(--text-muted);
+}
