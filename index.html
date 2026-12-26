@@ -6,14 +6,14 @@
         <meta name="google-site-verification" content="6XsekYSnrTKEjpIYOTa_YR50zl-dj4neqh1NeEKJlJI" />
         <meta
             name="description"
-            content="Bedrock 3D Model Lab - Interactive Minecraft Bedrock 3D Model, Skin Relay, Cosmetics Studio & SaaS Marketplace."
+            content="Bedrock3DLab - Interactive Minecraft Bedrock 3D Model Viewer, Bone Editor & 2-Way Live Skin Relay."
         />
         <meta
             name="keywords"
-            content="Bedrock3DLab, Minecraft Bedrock model editor, Cosmetics Studio, WebGL viewer, Three.js, Blockbench, Minecraft Skin Renderer"
+            content="Bedrock3DLab, Minecraft Bedrock model editor, Live Skin Relay, WebGL viewer, Three.js, Blockbench, Minecraft Skin Renderer"
         />
         <meta name="author" content="Zulfahmi Fajri" />
-        <title>Bedrock3DLab Studio</title>
+        <title>Bedrock3DLab</title>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -25,9 +25,6 @@
         <nav id="workspaceNav" class="workspace-nav" aria-label="Workspace navigation">
             <button type="button" class="ws-tab is-active" data-ws="model">Model 3D</button>
             <button type="button" class="ws-tab" data-ws="relay">Live Relay</button>
-            <button type="button" class="ws-tab" data-ws="studio">Studio</button>
-            <button type="button" class="ws-tab" data-ws="saas">SaaS Admin</button>
-            <button type="button" class="ws-tab" data-ws="store">Marketplace</button>
         </nav>
 
         <div id="menu-toggle" class="menu-toggle-button hidden" title="Buka Panel">
@@ -145,223 +142,6 @@
                                 </div>
                             </div>
                             <div id="relayPlayersList" class="scroll-list"></div>
-                        </div>
-                    </details>
-                </section>
-
-                <!-- PANE 3: COSMETICS STUDIO (OWNER) -->
-                <section class="ws-pane" data-ws="studio">
-                    <details id="cosmeticsStudioPanel" class="plain-details" open>
-                        <summary class="sr-only">Cosmetics Studio</summary>
-
-                        <div id="studioSubTabs" class="seg-tabs">
-                            <button type="button" class="seg-tab is-active" data-stab="catalog">Katalog</button>
-                            <button type="button" class="seg-tab" data-stab="editor">Editor 3D</button>
-                            <button type="button" class="seg-tab" data-stab="connect">Koneksi</button>
-                        </div>
-
-                        <p id="studioStatusText" class="status-pill">Studio: belum terhubung</p>
-                        <p id="studioJobStatus" class="job-banner is-hidden"></p>
-
-                        <!-- Sub-tab: Katalog -->
-                        <div id="studioCatalogPane" class="sub-pane is-active">
-                            <div id="studioCatalogSection" class="ui-card is-hidden">
-                                <div class="card-header-row">
-                                    <span class="card-title mb-0">Katalog Server</span>
-                                    <div class="inline-actions">
-                                        <button id="studioRefreshBtn" class="mini-btn" type="button">Refresh</button>
-                                        <button id="studioNewBtn" class="mini-btn mini-btn-accent" type="button">+ Baru</button>
-                                        <span id="studioItemsCount" class="count-pill">0</span>
-                                    </div>
-                                </div>
-                                <input id="studioSearchInput" class="search-input" type="text" placeholder="Cari kosmetik..." autocomplete="off" />
-                                <div id="studioCategoryTabs" class="chip-row">
-                                    <button type="button" class="studio-cat-tab is-active" data-cat="ALL">Semua</button>
-                                    <button type="button" class="studio-cat-tab" data-cat="Wing">Sayap</button>
-                                    <button type="button" class="studio-cat-tab" data-cat="Cap">Topi</button>
-                                    <button type="button" class="studio-cat-tab" data-cat="Tail">Ekor</button>
-                                    <button type="button" class="studio-cat-tab" data-cat="Tool">Aksesori</button>
-                                </div>
-                                <div id="studioItemsList" class="scroll-list tall-list"></div>
-                            </div>
-                            <div id="studioNotConnectedHint" class="ui-card empty-hint">
-                                <div class="card-title">Hubungkan Server Altay</div>
-                                <p class="studio-hint">Buka tab <strong>Koneksi</strong> atau klik link dari <code>/cosmetics studio</code> di dalam server untuk mengelola katalog kosmetik secara live.</p>
-                            </div>
-                        </div>
-
-                        <!-- Sub-tab: Editor 3D -->
-                        <div id="studioEditorPane" class="sub-pane">
-                            <div id="studioEditorSection" class="ui-card">
-                                <div class="card-header-row">
-                                    <span class="card-title mb-0">Editor Kosmetik</span>
-                                    <span id="studioModeBadge" class="badge-blue">Baru / Lokal</span>
-                                </div>
-
-                                <div class="btn-grid-2 mt-8">
-                                    <label for="studioModelFile" class="file-trigger compact-trigger" id="studioModelFileLabel">Import .bbmodel/.json</label>
-                                    <input type="file" id="studioModelFile" accept=".bbmodel,.json" />
-                                    <label for="studioTextureFile" class="file-trigger compact-trigger" id="studioTextureFileLabel">Tekstur .png (Opsional)</label>
-                                    <input type="file" id="studioTextureFile" accept=".png" />
-                                </div>
-
-                                <label class="relay-field">
-                                    <span>Nama Kosmetik</span>
-                                    <input id="studioNameInput" type="text" placeholder="Contoh: Crystal Wing" maxlength="48" autocomplete="off" />
-                                </label>
-
-                                <div class="relay-row">
-                                    <label class="relay-field">
-                                        <span>Kategori</span>
-                                        <select id="studioCategorySelect" class="studio-select">
-                                            <option value="Wing">Wing (Sayap)</option>
-                                            <option value="Cap">Cap (Topi)</option>
-                                            <option value="Tail">Tail (Ekor)</option>
-                                            <option value="Tool">Tool (Aksesori)</option>
-                                        </select>
-                                    </label>
-                                    <label class="relay-field">
-                                        <span>Posisi Tempel</span>
-                                        <select id="studioAttachSelect" class="studio-select">
-                                            <option value="jacket">Punggung / Badan (jacket)</option>
-                                            <option value="body">Badan Utama (body)</option>
-                                            <option value="head">Kepala (head)</option>
-                                            <option value="rightArm">Tangan Kanan (rightArm)</option>
-                                            <option value="leftArm">Tangan Kiri (leftArm)</option>
-                                            <option value="waist">Pinggang (waist)</option>
-                                            <option value="rightLeg">Kaki Kanan (rightLeg)</option>
-                                            <option value="leftLeg">Kaki Kiri (leftLeg)</option>
-                                        </select>
-                                    </label>
-                                </div>
-                                <p class="studio-hint">Bagian tubuh player tempat kosmetik menempel &amp; ikut bergerak.</p>
-
-                                <div class="card-header-row mt-10">
-                                    <span class="group-label">Layer Warna</span>
-                                    <div class="inline-actions">
-                                        <button id="studioAddColorBtn" class="mini-btn" type="button">+ Warna</button>
-                                        <button id="studioRemoveColorBtn" class="mini-btn" type="button">- Warna</button>
-                                    </div>
-                                </div>
-                                <div id="studioColorLayers" class="studio-color-layers"></div>
-
-                                <p class="studio-hint mt-8">Publish otomatis mengoptimasi model, merender pratinjau 2D, memperbarui pack terenkripsi, dan menyinkronkan ke server Altay.</p>
-
-                                <div class="btn-grid-2 mt-8">
-                                    <button id="studioPublishBtn" class="action-button btn-success" type="button" disabled>Publish &amp; Sync</button>
-                                    <button id="studioDeleteBtn" class="action-button btn-danger" type="button" disabled>Hapus Item</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Sub-tab: Koneksi -->
-                        <div id="studioConnectPane" class="sub-pane">
-                            <div class="ui-card">
-                                <div class="card-title">Koneksi Cosmetics Studio</div>
-                                <label class="relay-field">
-                                    <span>Studio API URL</span>
-                                    <input id="studioUrlInput" type="text" placeholder="https://43.156.152.8:8443/cosmetics-studio" autocomplete="off" />
-                                </label>
-                                <label class="relay-field">
-                                    <span>Admin Studio Token</span>
-                                    <input id="studioTokenInput" type="password" placeholder="Masukkan token dari /cosmetics studio..." autocomplete="off" />
-                                </label>
-                                <div class="btn-grid-2 mt-8">
-                                    <button id="studioConnectBtn" class="action-button btn-primary" type="button">Hubungkan</button>
-                                    <button id="studioSyncBtn" class="action-button btn-info" type="button" disabled>Sync Server</button>
-                                </div>
-                                <p class="studio-hint mt-8">Jalankan <code>/cosmetics studio</code> di server Altay untuk link login otomatis.</p>
-                            </div>
-                        </div>
-                    </details>
-                </section>
-
-                <!-- PANE 4: SAAS ADMIN (LISENSI & HARGA) -->
-                <section class="ws-pane" data-ws="saas">
-                    <div id="studioSaasSection" class="is-hidden">
-                        <div class="card-header-row mb-8">
-                            <div id="saasSubTabs" class="seg-tabs flex-1">
-                                <button type="button" class="seg-tab is-active" data-tab="licenses">Lisensi Seller</button>
-                                <button type="button" class="seg-tab" data-tab="pricing">Gratis / Berbayar</button>
-                            </div>
-                            <button id="saasRefreshBtn" class="mini-btn" type="button">Refresh</button>
-                        </div>
-
-                        <div id="saasLicensesTab" class="saas-tab-body">
-                            <div class="ui-card">
-                                <div class="card-title">Buat Lisensi Pembeli Baru</div>
-                                <label class="relay-field">
-                                    <span>Nama Pembeli / Server</span>
-                                    <input id="saasSellerNameInput" type="text" placeholder="Contoh: SkyBlock Nusantara" maxlength="64" autocomplete="off" />
-                                </label>
-                                <div class="relay-row">
-                                    <label class="relay-field">
-                                        <span>Paket</span>
-                                        <select id="saasPlanSelect" class="studio-select">
-                                            <option value="free">Free (Gratis)</option>
-                                            <option value="pro" selected>Pro (Beli Satuan)</option>
-                                            <option value="enterprise">Enterprise (Semua)</option>
-                                        </select>
-                                    </label>
-                                    <label class="relay-field">
-                                        <span>Max Server</span>
-                                        <input id="saasMaxServersInput" type="number" min="1" max="20" value="1" />
-                                    </label>
-                                </div>
-                                <label class="relay-field">
-                                    <span>Durasi Hari (0 = Selamanya)</span>
-                                    <input id="saasDaysInput" type="number" min="0" max="3650" value="30" />
-                                </label>
-                                <button id="saasCreateLicenseBtn" class="action-button btn-success full-btn mt-8" type="button">+ Buat License Key</button>
-                                <div id="saasNewKeyBox" class="saas-new-key is-hidden"></div>
-                            </div>
-
-                            <div class="ui-card mt-10">
-                                <div class="card-title">Daftar Lisensi Aktif</div>
-                                <div id="saasLicensesList" class="scroll-list med-list"></div>
-                            </div>
-                        </div>
-
-                        <div id="saasPricingTab" class="saas-tab-body is-hidden">
-                            <div class="ui-card">
-                                <div class="card-title">Atur Katalog Gratis &amp; Berbayar</div>
-                                <div id="saasPricingList" class="scroll-list tall-list"></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="saasLockedHint" class="ui-card empty-hint">
-                        <div class="card-title">Khusus Admin / Owner</div>
-                        <p class="studio-hint">Hubungkan <strong>Admin Studio Token</strong> di tab <strong>Studio → Koneksi</strong> terlebih dahulu untuk membuat lisensi seller dan mengatur harga kosmetik.</p>
-                    </div>
-                </section>
-
-                <!-- PANE 5: MARKETPLACE SELLER (PEMBELI) -->
-                <section class="ws-pane" data-ws="store">
-                    <details id="sellerStorePanel" class="plain-details" open>
-                        <summary class="sr-only">Marketplace Seller</summary>
-                        <div class="ui-card">
-                            <div class="card-title">Login Pembeli / Seller</div>
-                            <label class="relay-field">
-                                <span>License Key Server</span>
-                                <input id="sellerLicenseInput" type="password" placeholder="COS-XXXX-XXXX-XXXX-XXXX" autocomplete="off" />
-                            </label>
-                            <div class="btn-grid-2 mt-8">
-                                <button id="sellerLoginBtn" class="action-button btn-primary" type="button">Masuk Store</button>
-                                <button id="sellerBuildPackBtn" class="action-button btn-success" type="button" disabled>Build Pack</button>
-                            </div>
-                            <p id="sellerStatusText" class="status-pill">Store: masukkan license key</p>
-                        </div>
-
-                        <div id="sellerCatalogSection" class="ui-card mt-10 is-hidden">
-                            <div class="card-title">Etalase Kosmetik</div>
-                            <div id="sellerFilterTabs" class="chip-row">
-                                <button type="button" class="studio-cat-tab is-active" data-filter="all">Semua</button>
-                                <button type="button" class="studio-cat-tab" data-filter="free">Gratis</button>
-                                <button type="button" class="studio-cat-tab" data-filter="paid">Berbayar</button>
-                                <button type="button" class="studio-cat-tab" data-filter="installed">Terpasang</button>
-                            </div>
-                            <div id="sellerItemsList" class="scroll-list tall-list"></div>
                         </div>
                     </details>
                 </section>

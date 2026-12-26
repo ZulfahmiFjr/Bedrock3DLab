@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import { initCosmeticsStudio } from "./cosmetics-studio.js";
 // import { DragControls } from "three/addons/controls/DragControls.js";
 
+const workspaceNav = document.getElementById("workspaceNav");
+const wsPanelTitle = document.getElementById("wsPanelTitle");
+const wsPanelSubtitle = document.getElementById("wsPanelSubtitle");
 const boneMenuContainer = document.getElementById("bone-menu-container");
 const boneList = document.getElementById("bone-list");
 const boneMenuToggle = document.getElementById("bone-menu-toggle");
@@ -1153,30 +1155,40 @@ function main() {
             setRelayStatus("live sync paused");
         }
     });
+    const WORKSPACE_META = {
+        model: ["Model 3D", "Muat file lokal .json & .png"],
+        relay: ["Live Skin Relay", "Edit skin player online 2 arah"],
+    };
+
+    function setWorkspace(wsName) {
+        // ganti tab workspace antara model 3D sama live relay biar navigasi tetep rapi
+        const target = WORKSPACE_META[wsName] ? wsName : "model";
+        workspaceNav?.querySelectorAll(".ws-tab").forEach((el) => {
+            el.classList.toggle("is-active", el.dataset.ws === target);
+        });
+        document.querySelectorAll(".ws-pane").forEach((el) => {
+            el.classList.toggle("is-active", el.dataset.ws === target);
+        });
+        if (wsPanelTitle) wsPanelTitle.textContent = WORKSPACE_META[target][0];
+        if (wsPanelSubtitle) wsPanelSubtitle.textContent = WORKSPACE_META[target][1];
+        if (controlsPanel?.classList.contains("hidden")) {
+            controlsPanel.classList.remove("hidden");
+            menuToggleBtn?.classList.add("hidden");
+        }
+    }
+
+    workspaceNav?.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".ws-tab");
+        if (btn?.dataset.ws) {
+            setWorkspace(btn.dataset.ws);
+        }
+    });
+
     const requestedSampleModel = getRequestedSampleModel();
     if (requestedSampleModel) {
         autoLoadSampleModel(requestedSampleModel);
     }
     applyRelayParamsFromUrl();
-    initCosmeticsStudio({
-        loadAndRender,
-        buildEditedGeometryData,
-        setLoadedModelState(doc, fileName, texUrl) {
-            // bersihin konteks skin relay pas buka preview studio biar geser bone ga nimpa skin player online
-            if (activeRelaySkinContext) {
-                clearRelayPayloadInfo();
-            }
-            modelData = doc;
-            if (typeof texUrl === "string" && texUrl) {
-                textureDataURL = texUrl;
-            }
-            loadedJsonFileName = fileName || "cosmetic.geo.json";
-            activeGeometryIndex = 0;
-            activeGeometryIdentifier =
-                doc?.["minecraft:geometry"]?.[0]?.description?.identifier ||
-                "geometry.cosmetics.draft";
-        },
-    });
 
     function animate() {
         requestAnimationFrame(animate);
@@ -1300,10 +1312,13 @@ function main() {
         if (codeParam && relayPairCodeInput) {
             relayPairCodeInput.value = codeParam;
         }
-        if (serverParam && codeParam) {
+        if (serverParam || codeParam) {
+            setWorkspace("relay");
             if (relayPanel) {
                 relayPanel.open = true;
             }
+        }
+        if (serverParam && codeParam) {
             connectBedrock3DRelay();
         }
     }

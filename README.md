@@ -6,10 +6,12 @@ An interactive browser-based Minecraft Bedrock 3D model renderer, bone inspector
 
 ---
 
-## 📁 Repository Structure
+## 📁 Repository Structure & Branches
 
-- **Root (`/`, `index.html`, `main.js`, `style.css`, `assets/`)** — Static web frontend hosted on **GitHub Pages**.
-- **[`relay/`](relay/)** — **Cloudflare Workers + Durable Objects** WebSocket relay (`ServerRoom` with WebSocket Hibernation API and per-server pairing codes).
+- **Branch `main`** — Focused core workspace: **Model 3D Viewer & Bone Editor** + **2-Way Live Skin Relay (Multi-Device)**.
+  - **Root (`/`, `index.html`, `main.js`, `style.css`, `assets/`)** — Static web frontend hosted on **GitHub Pages**.
+  - **[`relay/`](relay/)** — **Cloudflare Workers + Durable Objects** WebSocket relay (`ServerRoom` with WebSocket Hibernation API and per-server pairing codes).
+- **Branch `cosmetics`** — Full 5-workspace edition including Cosmetics Studio, SaaS Admin (license & catalog pricing), and Seller Marketplace.
 
 ---
 
