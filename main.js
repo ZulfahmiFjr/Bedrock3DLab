@@ -389,13 +389,11 @@ function main() {
             }
             if (geometries.length === 1) {
                 geometrySelectorGroup.classList.add("hidden");
-                geometrySelectorGroup.style.display = "none";
                 geometrySelector.innerHTML = "";
                 await loadAndRender(geometries[0], textureDataURL, 0);
             } else {
                 populateGeometrySelector(geometries);
                 geometrySelectorGroup.classList.remove("hidden");
-                geometrySelectorGroup.style.display = "block";
             }
             console.log(`Auto-loaded sample model: ${modelKey}`);
         } catch (error) {
@@ -651,7 +649,6 @@ function main() {
         }
         if (geometries.length === 1) {
             geometrySelectorGroup.classList.add("hidden");
-            geometrySelectorGroup.style.display = "none";
             geometrySelector.innerHTML = "";
             await loadAndRender(geometries[0], textureDataURL, 0, {
                 preserveCamera: Boolean(activeRelaySkinContext),
@@ -664,8 +661,7 @@ function main() {
         } else {
             populateGeometrySelector(geometries);
             geometrySelectorGroup.classList.remove("hidden");
-            geometrySelectorGroup.style.display = "block";
-            // gak pake alert di sini, supaya dropdown langsung kelihatan
+            // ga pake alert di sini, biar dropdown langsung keliatan
             console.log(`File ini berisi ${geometries.length} geometry. Silakan pilih dari dropdown.`);
         }
     });
@@ -784,7 +780,7 @@ function main() {
             `geometry_${geometryIndex ?? 0}`;
         deselectBone();
         const bones = await loadModelAndTexture(modelContainer, geo, textureUrl, camera, controls, options);
-        draggableObjects = bones;
+        draggableObjects = Array.isArray(bones) ? bones : [];
         if (geo.bones && geo.bones.length > 0) {
             populateBoneMenu(geo.bones);
             if (!options.preservePanels || boneMenuContainer.classList.contains("hidden")) {
@@ -1051,9 +1047,7 @@ function main() {
             renderer.clear(true, true, true);
             // render hanya scene utama dari angle kamera saat ini
             renderer.render(scene, camera);
-            const context =
-                renderer.domElement.getContext("webgl2", { preserveDrawingBuffer: true }) ||
-                renderer.domElement.getContext("webgl", { preserveDrawingBuffer: true });
+            const context = renderer.getContext();
             const width = context.drawingBufferWidth;
             const height = context.drawingBufferHeight;
             const pixels = new Uint8Array(width * height * 4);
@@ -1068,8 +1062,8 @@ function main() {
             );
             let top = height;
             let left = width;
-            let right = 0;
-            let bottom = 0;
+            let right = -1;
+            let bottom = -1;
             for (let y = 0; y < height; y++) {
                 for (let x = 0; x < width; x++) {
                     const alpha = pixels[(y * width + x) * 4 + 3];
@@ -1167,10 +1161,20 @@ function main() {
     initCosmeticsStudio({
         loadAndRender,
         buildEditedGeometryData,
-        setLoadedModelState(doc, fileName) {
+        setLoadedModelState(doc, fileName, texUrl) {
+            // bersihin konteks skin relay pas buka preview studio biar geser bone ga nimpa skin player online
+            if (activeRelaySkinContext) {
+                clearRelayPayloadInfo();
+            }
             modelData = doc;
+            if (typeof texUrl === "string" && texUrl) {
+                textureDataURL = texUrl;
+            }
             loadedJsonFileName = fileName || "cosmetic.geo.json";
             activeGeometryIndex = 0;
+            activeGeometryIdentifier =
+                doc?.["minecraft:geometry"]?.[0]?.description?.identifier ||
+                "geometry.cosmetics.draft";
         },
     });
 
@@ -1835,6 +1839,9 @@ function main() {
             throw new Error("Pair Code is required.");
         }
         const url = new URL(relayUrl);
+        if (url.protocol !== "ws:" && url.protocol !== "wss:") {
+            throw new Error("Relay URL must start with ws:// or wss://");
+        }
         url.searchParams.set("role", "web");
         url.searchParams.set("serverId", serverId);
         url.searchParams.set("pairCode", pairCode);
@@ -1856,7 +1863,13 @@ function main() {
         clearRelayPayloadInfo();
         clearRelayPlayersInfo();
         relayPluginOnline = false;
-        bedrock3dRelaySocket = new WebSocket(wsUrl);
+        try {
+            bedrock3dRelaySocket = new WebSocket(wsUrl);
+        } catch (error) {
+            bedrock3dRelaySocket = null;
+            setRelayStatus(error.message || "failed to open WebSocket");
+            return;
+        }
         setRelayStatus("connecting...");
         if (relayConnectBtn) relayConnectBtn.disabled = true;
         if (relayDisconnectBtn) relayDisconnectBtn.disabled = false;
@@ -1938,12 +1951,10 @@ function main() {
                 : "PMMP Skin";
             if (geometries.length === 1) {
                 geometrySelectorGroup.classList.add("hidden");
-                geometrySelectorGroup.style.display = "none";
                 geometrySelector.innerHTML = "";
             } else {
                 populateGeometrySelector(geometries);
                 geometrySelectorGroup.classList.remove("hidden");
-                geometrySelectorGroup.style.display = "block";
                 geometrySelector.value = String(selectedGeometryIndex);
             }
             await loadAndRender(selectedGeometry, textureDataURL, selectedGeometryIndex, options);
@@ -2160,7 +2171,7 @@ function main() {
                 return;
             }
             console.log("[Bedrock3DLab Relay] Skin response received:", message.data);
-            await handlePlayerSkinResponseFromRelay(message);
+            await handlePlayerSkinResponseFromRelay(message, { preservePanels: true });
             return;
         }
         if (message.type === "player.skin.apply.result") {
@@ -2303,12 +2314,14 @@ function experimentalRecenterPivot(object) {
 }
 
 function resizeRendererToDisplaySize(renderer) {
+    // hitung ukuran pixel asli sesuai devicePixelRatio biar layar HiDPI ga resize tiap frame
     const canvas = renderer.domElement;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
+    const pixelRatio = renderer.getPixelRatio();
+    const width = Math.floor(canvas.clientWidth * pixelRatio);
+    const height = Math.floor(canvas.clientHeight * pixelRatio);
     const needResize = canvas.width !== width || canvas.height !== height;
     if (needResize) {
-        renderer.setSize(width, height, false);
+        renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     }
     return needResize;
 }
@@ -2443,7 +2456,7 @@ async function loadModelAndTexture(parentGroup, geo, textureDataURL, camera, con
                         size[2] + inflate * 2
                     );
 
-                    applyUvToCube(geometry, cubeData, textureWidth, textureHeight);
+                    applyUvToCube(geometry, cubeData, textureWidth, textureHeight, Boolean(boneData.mirror));
                     const isOuterLayer = inflate > 0;
                     let material;
 
@@ -2470,10 +2483,10 @@ async function loadModelAndTexture(parentGroup, geo, textureDataURL, camera, con
                         mesh.renderOrder = 0;
                     }
 
-                    if (cubeData.pivot && cubeData.rotation && !cubeData.rotation.every(r => r === 0)) {
-                        // percube rotation, pake subgroup buat rotate di pivot cube
-                        const cubePivot = [...cubeData.pivot];
-                        cubePivot[0] = -cubePivot[0]; // flip X untuk pivot juga
+                    if (Array.isArray(cubeData.rotation) && !cubeData.rotation.every((r) => r === 0)) {
+                        // percube rotation, pake subgroup buat rotate di pivot cube atau default nol kalo ga ada pivot
+                        const cubePivot = Array.isArray(cubeData.pivot) ? [...cubeData.pivot] : [0, 0, 0];
+                        cubePivot[0] = -cubePivot[0];
                         const cubeGroup = new THREE.Group();
                         cubeGroup.position.set(
                             cubePivot[0] - pivot[0],
@@ -2544,37 +2557,40 @@ async function loadModelAndTexture(parentGroup, geo, textureDataURL, camera, con
     } catch (error) {
         console.error("Gagal memuat model:", error);
         alert("Terjadi error saat memuat model. Cek console (F12) untuk detail.");
+        return [];
     }
 }
 
-function applyUvToCube(geometry, cubeData, texWidth, texHeight) {
-    const { uv, size, mirror = false } = cubeData;
+function applyUvToCube(geometry, cubeData, texWidth, texHeight, boneMirror = false) {
+    const { uv, size } = cubeData;
+    const mirror = cubeData.mirror !== undefined ? Boolean(cubeData.mirror) : Boolean(boneMirror);
     const [w, h, d] = size;
     const uvAttr = geometry.attributes.uv;
 
     if (cubeData.uv instanceof Array) { 
-        // urutan Three.js: right, left, top, bottom, front, back
+        // urutan ThreeJS: right, left, top, bottom, front, back
         let faces = [
             [uv[0], uv[1] + d, d, h], // right (+X)
-            [uv[0] + d + w, uv[1] + d, d, h], // left  (-X)
-            [uv[0] + d, uv[1], w, d], // top   (+Y)
-            [uv[0] + d + w, uv[1], w, d], // bottom(-Y)
-            [uv[0] + d + w + d, uv[1] + d, w, h], // back  (-Z)
-            [uv[0] + d, uv[1] + d, w, h], // front (+Z)  
+            [uv[0] + d + w, uv[1] + d, d, h], // left (-X)
+            [uv[0] + d, uv[1], w, d], // top (+Y)
+            [uv[0] + d + w, uv[1], w, d], // bottom (-Y)
+            [uv[0] + d + w + d, uv[1] + d, w, h], // back (-Z)
+            [uv[0] + d, uv[1] + d, w, h], // front (+Z)
         ];
 
         if (mirror) {
             [faces[0], faces[1]] = [faces[1], faces[0]];
         }
-        const uvInsetX = 0.1 / texWidth;
-        const uvInsetY = 0.1 / texHeight;
 
         for (let i = 0; i < 6; i++) {
             const [u, v, fw, fh] = faces[i];
-            let u0 = u / texWidth + uvInsetX;
-            let v0 = v / texHeight + uvInsetY;
-            let u1 = (u + fw) / texWidth - uvInsetX;
-            let v1 = (v + fh) / texHeight - uvInsetY;
+            // cegah UV inset kebalik pas sisi cube tipis nol
+            const insetX = fw > 0 ? Math.min(0.1, fw * 0.25) / texWidth : 0;
+            const insetY = fh > 0 ? Math.min(0.1, fh * 0.25) / texHeight : 0;
+            let u0 = u / texWidth + insetX;
+            let v0 = v / texHeight + insetY;
+            let u1 = (u + fw) / texWidth - insetX;
+            let v1 = (v + fh) / texHeight - insetY;
             if (i !== 2 && i !== 3) {
                 [u0, u1] = [u1, u0];
             }
@@ -2594,18 +2610,25 @@ function applyUvToCube(geometry, cubeData, texWidth, texHeight) {
             }
         }
     } else if (cubeData.uv && typeof cubeData.uv === 'object') {
-        // perface uv
-        // Three.js BoxGeometry face order, +X, -X, +Y, -Y, +Z, -Z
+        // perface UV sesuai urutan face BoxGeometry: +X, -X, +Y, -Y, +Z, -Z
         const faceOrder = ['east', 'west', 'up', 'down', 'south', 'north'];
+        const defaultFaceSize = {
+            east: [d, h],
+            west: [d, h],
+            up: [w, d],
+            down: [w, d],
+            south: [w, h],
+            north: [w, h],
+        };
         for (let i = 0; i < 6; i++) {
             const faceName = faceOrder[i];
             const faceUV = cubeData.uv[faceName];
-            if (faceUV && faceUV.uv && faceUV.uv_size) {
-                let fu = faceUV.uv[0];
-                let fv = faceUV.uv[1];
-                let fuw = faceUV.uv_size[0];
-                let fvh = faceUV.uv_size[1];
-                // normalize to 0-1 range
+            if (faceUV && Array.isArray(faceUV.uv)) {
+                const [defW, defH] = defaultFaceSize[faceName];
+                const fu = Number(faceUV.uv[0]) || 0;
+                const fv = Number(faceUV.uv[1]) || 0;
+                const fuw = Array.isArray(faceUV.uv_size) ? Number(faceUV.uv_size[0]) : defW;
+                const fvh = Array.isArray(faceUV.uv_size) ? Number(faceUV.uv_size[1]) : defH;
                 let u0 = fu / texWidth;
                 let v0 = fv / texHeight;
                 let u1 = (fu + fuw) / texWidth;
@@ -2616,12 +2639,22 @@ function applyUvToCube(geometry, cubeData, texWidth, texHeight) {
                 if (i === 2 || i === 3) {
                     [v0, v1] = [v1, v0];
                 }
-                uvAttr.setXY(i * 4 + 0, u1, v0);
-                uvAttr.setXY(i * 4 + 1, u0, v0);
-                uvAttr.setXY(i * 4 + 2, u1, v1);
-                uvAttr.setXY(i * 4 + 3, u0, v1);
+                // dukung uv_rotation 90, 180, atau 270 derajat di perface UV
+                let corners = [
+                    [u1, v0],
+                    [u0, v0],
+                    [u1, v1],
+                    [u0, v1],
+                ];
+                const rotSteps = ((Math.round((Number(faceUV.uv_rotation) || 0) / 90) % 4) + 4) % 4;
+                for (let step = 0; step < rotSteps; step += 1) {
+                    corners = [corners[2], corners[0], corners[3], corners[1]];
+                }
+                uvAttr.setXY(i * 4 + 0, corners[0][0], corners[0][1]);
+                uvAttr.setXY(i * 4 + 1, corners[1][0], corners[1][1]);
+                uvAttr.setXY(i * 4 + 2, corners[2][0], corners[2][1]);
+                uvAttr.setXY(i * 4 + 3, corners[3][0], corners[3][1]);
             } else {
-                // no UV for this face, set to 0
                 uvAttr.setXY(i * 4 + 0, 0, 0);
                 uvAttr.setXY(i * 4 + 1, 0, 0);
                 uvAttr.setXY(i * 4 + 2, 0, 0);

@@ -272,17 +272,36 @@ describe("Bedrock3DLab Relay Worker", () => {
     it("forwards cosmetics catalog and publish messages between web and plugin", async () => {
         const serverId = "srv_cos_test";
         const secret = "cosmetics_secret_1234567890";
-        const plugin = await connectWs("/ws?role=plugin&serverId=" + serverId + "&secret=" + secret);
+        const plugin = await openSocket("/ws?role=plugin&serverId=" + serverId + "&secret=" + secret);
+        expect(plugin.status).toBe(101);
         await plugin.nextMessage();
 
         plugin.ws.send(JSON.stringify({ type: "relay.pair.create", requestId: "pair_cos", data: { ttlSeconds: 300 } }));
         const pairRes = await plugin.nextMessage();
         const pairCode = pairRes.data.pairCode;
 
-        const web = await connectWs("/ws?role=web&serverId=" + serverId + "&pairCode=" + pairCode);
+        const web = await openSocket("/ws?role=web&serverId=" + serverId + "&pairCode=" + pairCode);
+        expect(web.status).toBe(101);
         const readyWeb = await web.nextMessage();
         await web.nextMessage();
         await plugin.nextMessage();
+
+        // uji validasi geometry null sama kosong biar ditolak relay
+        web.ws.send(JSON.stringify({ type: "cosmetics.item.publish", requestId: "cos_pub_bad_null", data: { name: "Bad Null", geometry: null } }));
+        const badNullRes = await web.nextMessage();
+        expect(badNullRes.type).toBe("relay.error");
+        expect(badNullRes.data.code).toBe("MISSING_COSMETIC_GEOMETRY");
+
+        web.ws.send(JSON.stringify({ type: "cosmetics.item.publish", requestId: "cos_pub_bad_empty", data: { name: "Bad Empty", geometry: "   " } }));
+        const badEmptyRes = await web.nextMessage();
+        expect(badEmptyRes.type).toBe("relay.error");
+        expect(badEmptyRes.data.code).toBe("MISSING_COSMETIC_GEOMETRY");
+
+        // uji validasi meta array di cosmetics item response biar ditolak
+        plugin.ws.send(JSON.stringify({ type: "cosmetics.item.response", requestId: "cos_item_bad_meta", data: { meta: [] } }));
+        const badMetaRes = await plugin.nextMessage();
+        expect(badMetaRes.type).toBe("relay.error");
+        expect(badMetaRes.data.code).toBe("INVALID_COSMETIC_META");
 
         // uji request katalog cosmetics dari web ke plugin
         web.ws.send(JSON.stringify({ type: "cosmetics.catalog.request", requestId: "cos_cat_1", data: {} }));

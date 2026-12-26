@@ -353,7 +353,12 @@ function validateMessageData(message) {
                     ),
                 };
             }
-            if (data.geometry === undefined || (typeof data.geometry !== "object" && typeof data.geometry !== "string")) {
+            if (
+                data.geometry === undefined ||
+                data.geometry === null ||
+                Array.isArray(data.geometry) ||
+                (typeof data.geometry !== "object" && !isNonEmptyString(data.geometry))
+            ) {
                 return {
                     ok: false,
                     error: createRelayError(
@@ -377,7 +382,7 @@ function validateMessageData(message) {
             }
             return { ok: true };
         case "cosmetics.item.response":
-            if (!data.meta || typeof data.meta !== "object") {
+            if (!data.meta || typeof data.meta !== "object" || Array.isArray(data.meta)) {
                 return {
                     ok: false,
                     error: createRelayError(
@@ -651,6 +656,8 @@ export class ServerRoom extends DurableObject {
             return { ok: false, error: "Invalid or expired pair code." };
         }
         if (Date.now() >= pairSession.expiresAt) {
+            // hapus sesi pairing yg udah kadaluarsa biar storage DO tetep bersih
+            await this.ctx.storage.delete("pairSession");
             return { ok: false, error: "Pair code has expired." };
         }
         if (!safeCompare(normalizedCode, normalizePairCode(pairSession.code))) {

@@ -79,11 +79,56 @@ export function convertBbmodelToBedrockGeometry(bb) {
     // ubah file Blockbench bbmodel ke format Bedrock 1_12_0 per-face atau box UV
     const texW = Number(bb?.resolution?.width || 64);
     const texH = Number(bb?.resolution?.height || 64);
+    const globalBoxUv = Boolean(bb?.meta?.box_uv);
     const elems = new Map((bb?.elements || []).map((el) => [el.uuid, el]));
     const bones = [];
+    const buildCubeFromElement = (el) => {
+        if (!el || el.visibility === false || !Array.isArray(el.from) || !Array.isArray(el.to)) return null;
+        const size = [
+            Number((el.to[0] - el.from[0]).toFixed(4)),
+            Number((el.to[1] - el.from[1]).toFixed(4)),
+            Number((el.to[2] - el.from[2]).toFixed(4)),
+        ];
+        const cube = { origin: el.from.map(Number), size };
+        if (typeof el.inflate === "number" && el.inflate !== 0) cube.inflate = el.inflate;
+        if (el.mirror_uv) cube.mirror = true;
+        if (Array.isArray(el.rotation) && el.rotation.some((v) => Math.abs(Number(v)) > 1e-5)) {
+            cube.pivot = Array.isArray(el.origin) ? el.origin.map(Number) : [0, 0, 0];
+            cube.rotation = el.rotation.map(Number);
+        }
+        const isBoxUv = el.box_uv !== undefined ? Boolean(el.box_uv) : globalBoxUv;
+        if (el.faces && !isBoxUv) {
+            const uvObj = {};
+            for (const face of ["north", "south", "east", "west", "up", "down"]) {
+                if (el.faces[face] && Array.isArray(el.faces[face].uv)) {
+                    const [u0, v0, u1, v1] = el.faces[face].uv.map(Number);
+                    const faceEntry = { uv: [u0, v0], uv_size: [u1 - u0, v1 - v0] };
+                    if (typeof el.faces[face].rotation === "number" && el.faces[face].rotation !== 0) {
+                        faceEntry.uv_rotation = el.faces[face].rotation;
+                    }
+                    uvObj[face] = faceEntry;
+                }
+            }
+            cube.uv = uvObj;
+        } else {
+            cube.uv = Array.isArray(el.uv_offset) ? el.uv_offset.map(Number) : [0, 0];
+        }
+        return cube;
+    };
+    // kumpulin cube yg ditaro langsung di root outliner tanpa folder group biar ga ilang
+    const rootLooseCubes = [];
+    for (const node of bb?.outliner || []) {
+        if (typeof node === "string" && elems.has(node)) {
+            const cube = buildCubeFromElement(elems.get(node));
+            if (cube) rootLooseCubes.push(cube);
+        }
+    }
+    if (rootLooseCubes.length > 0) {
+        bones.push({ name: "cosmetic", pivot: [0, 0, 0], cubes: rootLooseCubes });
+    }
     const walkOutliner = (nodes, parentName = null) => {
         for (const node of nodes || []) {
-            if (typeof node === "string") continue;
+            if (typeof node === "string" || !node || node.visibility === false) continue;
             const bname = String(node.name || "bone");
             const bone = {
                 name: bname,
@@ -96,32 +141,8 @@ export function convertBbmodelToBedrockGeometry(bb) {
             const cubes = [];
             for (const ch of node.children || []) {
                 if (typeof ch !== "string" || !elems.has(ch)) continue;
-                const el = elems.get(ch);
-                if (!Array.isArray(el.from) || !Array.isArray(el.to)) continue;
-                const size = [
-                    Number((el.to[0] - el.from[0]).toFixed(4)),
-                    Number((el.to[1] - el.from[1]).toFixed(4)),
-                    Number((el.to[2] - el.from[2]).toFixed(4)),
-                ];
-                const cube = { origin: el.from.map(Number), size };
-                if (typeof el.inflate === "number" && el.inflate !== 0) cube.inflate = el.inflate;
-                if (Array.isArray(el.rotation) && el.rotation.some((v) => Math.abs(Number(v)) > 1e-5)) {
-                    cube.pivot = Array.isArray(el.origin) ? el.origin.map(Number) : [0, 0, 0];
-                    cube.rotation = el.rotation.map(Number);
-                }
-                if (el.faces && !el.box_uv) {
-                    const uvObj = {};
-                    for (const face of ["north", "south", "east", "west", "up", "down"]) {
-                        if (el.faces[face] && Array.isArray(el.faces[face].uv)) {
-                            const [u0, v0, u1, v1] = el.faces[face].uv.map(Number);
-                            uvObj[face] = { uv: [u0, v0], uv_size: [u1 - u0, v1 - v0] };
-                        }
-                    }
-                    cube.uv = uvObj;
-                } else {
-                    cube.uv = Array.isArray(el.uv_offset) ? el.uv_offset.map(Number) : [0, 0];
-                }
-                cubes.push(cube);
+                const cube = buildCubeFromElement(elems.get(ch));
+                if (cube) cubes.push(cube);
             }
             if (cubes.length > 0) bone.cubes = cubes;
             bones.push(bone);
@@ -539,7 +560,7 @@ export function initCosmeticsStudio(bridge) {
         activeCosmetic.cosmeticBoneNames = cosNames;
         activeCosmetic.reverseRenameMap = reverseRenameMap;
 
-        bridge.setLoadedModelState(baseDoc, (activeCosmetic.slug || "cosmetic") + ".geo.json");
+        bridge.setLoadedModelState(baseDoc, (activeCosmetic.slug || "cosmetic") + ".geo.json", texUrl);
         await bridge.loadAndRender(baseGeo, texUrl, 0, {
             preserveCamera: Boolean(options.preserveCamera),
             preservePanels: options.preservePanels !== false,
@@ -628,7 +649,8 @@ export function initCosmeticsStudio(bridge) {
         }
     }
 
-    async function fetchCatalog() {
+    async function fetchCatalog(options = {}) {
+        const switchToCatalog = options.switchToCatalog === true;
         setStatus("loading catalog...");
         try {
             const data = await apiRequest("/api/catalog");
@@ -642,7 +664,9 @@ export function initCosmeticsStudio(bridge) {
             renderCatalogList();
             updateButtons();
             setStatus("connected (" + catalogItems.length + " cosmetics, v" + (data.version || "?") + ")");
-            setStudioSubTab("catalog");
+            if (switchToCatalog) {
+                setStudioSubTab("catalog");
+            }
             fetchSaasAdmin();
             if (data.active_job && data.active_job.id) {
                 startJobPolling(data.active_job.id);
@@ -715,13 +739,20 @@ export function initCosmeticsStudio(bridge) {
         }
     }
 
+    function getDefaultAttachForCategory(category) {
+        return { Wing: "jacket", Cap: "head", Tail: "jacket", Tool: "leftArm" }[category] || "jacket";
+    }
+
     function resetForNewCosmetic() {
+        const nextCategory = categorySelect?.value || "Wing";
+        const nextAttach = getDefaultAttachForCategory(nextCategory);
+        setAttachSelectValue(nextAttach);
         activeCosmetic = {
             slug: "",
             isExisting: false,
             name: "",
-            category: categorySelect?.value || "Wing",
-            attachmentBone: attachSelect?.value || "body",
+            category: nextCategory,
+            attachmentBone: nextAttach,
             colorLayers: [
                 [0, 170, 255],
                 [255, 255, 255],
@@ -806,7 +837,7 @@ export function initCosmeticsStudio(bridge) {
 
     function stopJobPolling() {
         if (pollTimer) {
-            clearInterval(pollTimer);
+            clearTimeout(pollTimer);
             pollTimer = null;
         }
     }
@@ -814,7 +845,8 @@ export function initCosmeticsStudio(bridge) {
     function startJobPolling(jobId) {
         stopJobPolling();
         setJobStatus("Build job " + jobId + ": running...", true);
-        pollTimer = setInterval(async () => {
+        // pake timeout berantai biar request polling ga numpuk kalo server lagi lambat
+        const pollOnce = async () => {
             try {
                 const res = await apiRequest("/api/jobs/" + encodeURIComponent(jobId));
                 const job = res.job || {};
@@ -822,17 +854,24 @@ export function initCosmeticsStudio(bridge) {
                 if (job.status === "done") {
                     stopJobPolling();
                     setStatus("synced & built (v" + (job.version || "?") + ")");
-                    fetchCatalog();
-                } else if (job.status === "error") {
+                    fetchCatalog({ switchToCatalog: false });
+                    return;
+                }
+                if (job.status === "error") {
                     stopJobPolling();
                     setStatus("build error: " + (job.error || "unknown"));
+                    return;
                 }
+                pollTimer = setTimeout(pollOnce, 1500);
             } catch (err) {
                 stopJobPolling();
                 setJobStatus("Poll error: " + err.message, true);
             }
-        }, 1500);
+        };
+        pollTimer = setTimeout(pollOnce, 1500);
     }
+
+    window.addEventListener("beforeunload", stopJobPolling);
 
     async function publishCosmetic() {
         const name = (nameInput?.value || "").trim();
@@ -846,7 +885,7 @@ export function initCosmeticsStudio(bridge) {
         }
         activeCosmetic.name = name;
         activeCosmetic.category = categorySelect?.value || "Wing";
-        activeCosmetic.attachmentBone = attachSelect?.value || "body";
+        activeCosmetic.attachmentBone = attachSelect?.value || getDefaultAttachForCategory(activeCosmetic.category);
         const slug = activeCosmetic.isExisting && activeCosmetic.slug ? activeCosmetic.slug : slugify(name);
 
         const payload = {
@@ -958,22 +997,32 @@ export function initCosmeticsStudio(bridge) {
             revBtn.className = "relay-mini-button";
             revBtn.textContent = lic.status === "active" ? "Revoke" : "Aktifkan";
             revBtn.addEventListener("click", async () => {
-                await apiRequest("/api/saas/admin/licenses/revoke", {
-                    method: "POST",
-                    body: JSON.stringify({ license_id: lic.id }),
-                });
-                fetchSaasAdmin();
+                // kirim status target jelas biar tombol aktifkan beneran ngaktifin lagi lisensi yg direvoke
+                const nextStatus = lic.status === "active" ? "revoked" : "active";
+                try {
+                    await apiRequest("/api/saas/admin/licenses/revoke", {
+                        method: "POST",
+                        body: JSON.stringify({ license_id: lic.id, status: nextStatus }),
+                    });
+                    fetchSaasAdmin();
+                } catch (err) {
+                    setStatus("ubah status lisensi gagal: " + err.message);
+                }
             });
             const rstBtn = document.createElement("button");
             rstBtn.type = "button";
             rstBtn.className = "relay-mini-button";
             rstBtn.textContent = "Reset Srv";
             rstBtn.addEventListener("click", async () => {
-                await apiRequest("/api/saas/admin/licenses/revoke", {
-                    method: "POST",
-                    body: JSON.stringify({ license_id: lic.id, status: lic.status, reset_servers: true }),
-                });
-                fetchSaasAdmin();
+                try {
+                    await apiRequest("/api/saas/admin/licenses/revoke", {
+                        method: "POST",
+                        body: JSON.stringify({ license_id: lic.id, status: lic.status, reset_servers: true }),
+                    });
+                    fetchSaasAdmin();
+                } catch (err) {
+                    setStatus("reset server gagal: " + err.message);
+                }
             });
             const grantBtn = document.createElement("button");
             grantBtn.type = "button";
@@ -983,11 +1032,15 @@ export function initCosmeticsStudio(bridge) {
                 const slugs = window.prompt("Masukkan slug kosmetik berbayar (pisahkan koma, misal: celestial_wing,aegis_shield)", (lic.entitled_items || []).join(","));
                 if (slugs === null) return;
                 const addList = slugs.split(",").map((s) => s.trim()).filter(Boolean);
-                await apiRequest("/api/saas/admin/licenses/grant", {
-                    method: "POST",
-                    body: JSON.stringify({ license_id: lic.id, add_items: addList }),
-                });
-                fetchSaasAdmin();
+                try {
+                    await apiRequest("/api/saas/admin/licenses/grant", {
+                        method: "POST",
+                        body: JSON.stringify({ license_id: lic.id, add_items: addList }),
+                    });
+                    fetchSaasAdmin();
+                } catch (err) {
+                    setStatus("grant item gagal: " + err.message);
+                }
             });
             acts.appendChild(revBtn);
             acts.appendChild(rstBtn);
@@ -1029,22 +1082,30 @@ export function initCosmeticsStudio(bridge) {
             priceInp.step = "1000";
             toggleBtn.addEventListener("click", async () => {
                 const nextTier = it.tier === "free" ? "paid" : "free";
-                await apiRequest("/api/saas/admin/pricing", {
-                    method: "POST",
-                    body: JSON.stringify({ id: it.id, tier: nextTier, price_idr: nextTier === "paid" ? Number(priceInp.value || 15000) : 0 }),
-                });
-                fetchSaasAdmin();
+                try {
+                    await apiRequest("/api/saas/admin/pricing", {
+                        method: "POST",
+                        body: JSON.stringify({ id: it.id, tier: nextTier, price_idr: nextTier === "paid" ? Number(priceInp.value || 15000) : 0 }),
+                    });
+                    fetchSaasAdmin();
+                } catch (err) {
+                    setStatus("ubah tier gagal: " + err.message);
+                }
             });
             const savePriceBtn = document.createElement("button");
             savePriceBtn.type = "button";
             savePriceBtn.className = "relay-mini-button";
             savePriceBtn.textContent = "Simpan Rp";
             savePriceBtn.addEventListener("click", async () => {
-                await apiRequest("/api/saas/admin/pricing", {
-                    method: "POST",
-                    body: JSON.stringify({ id: it.id, tier: "paid", price_idr: Number(priceInp.value || 0) }),
-                });
-                fetchSaasAdmin();
+                try {
+                    await apiRequest("/api/saas/admin/pricing", {
+                        method: "POST",
+                        body: JSON.stringify({ id: it.id, tier: "paid", price_idr: Number(priceInp.value || 0) }),
+                    });
+                    fetchSaasAdmin();
+                } catch (err) {
+                    setStatus("simpan harga gagal: " + err.message);
+                }
             });
             acts.appendChild(toggleBtn);
             acts.appendChild(priceInp);
@@ -1087,9 +1148,22 @@ export function initCosmeticsStudio(bridge) {
                 cpBtn.type = "button";
                 cpBtn.className = "mini-btn mini-btn-accent";
                 cpBtn.textContent = "Salin License Key";
-                cpBtn.addEventListener("click", () => {
-                    navigator.clipboard?.writeText(res.license_key);
-                    cpBtn.textContent = "Tersalin!";
+                cpBtn.addEventListener("click", async () => {
+                    try {
+                        if (navigator.clipboard?.writeText) {
+                            await navigator.clipboard.writeText(res.license_key);
+                        } else {
+                            const ta = document.createElement("textarea");
+                            ta.value = res.license_key;
+                            document.body.appendChild(ta);
+                            ta.select();
+                            document.execCommand("copy");
+                            document.body.removeChild(ta);
+                        }
+                        cpBtn.textContent = "Tersalin!";
+                    } catch {
+                        cpBtn.textContent = "Gagal Salin";
+                    }
                 });
                 saasNewKeyBox.appendChild(txt);
                 saasNewKeyBox.appendChild(cmd);
@@ -1224,8 +1298,8 @@ export function initCosmeticsStudio(bridge) {
     });
 
     // event listener UI Cosmetics Studio
-    connectBtn?.addEventListener("click", fetchCatalog);
-    refreshBtn?.addEventListener("click", fetchCatalog);
+    connectBtn?.addEventListener("click", () => fetchCatalog({ switchToCatalog: true }));
+    refreshBtn?.addEventListener("click", () => fetchCatalog({ switchToCatalog: false }));
     newBtn?.addEventListener("click", resetForNewCosmetic);
     syncBtn?.addEventListener("click", triggerServerSync);
     publishBtn?.addEventListener("click", publishCosmetic);
@@ -1308,7 +1382,9 @@ export function initCosmeticsStudio(bridge) {
                 nameInput.value = guessName;
                 activeCosmetic.name = guessName;
             }
-            if (embeddedTex && !activeCosmetic.partMapDataUrl) {
+            if (embeddedTex && (!activeCosmetic.partMapDataUrl || !activeCosmetic.isExisting)) {
+                activeCosmetic.partMapDataUrl = null;
+                activeCosmetic.textured = false;
                 activeCosmetic.textureDataUrl = embeddedTex;
             }
             if (modelFileLabel) modelFileLabel.textContent = file.name;
@@ -1326,8 +1402,12 @@ export function initCosmeticsStudio(bridge) {
             const dataUrl = await readFileAsDataUrl(file);
             if (file.name.toLowerCase().includes("part_map")) {
                 activeCosmetic.partMapDataUrl = dataUrl;
+                activeCosmetic.textureDataUrl = null;
                 activeCosmetic.textured = true;
             } else {
+                // bersihin part_map lama biar tekstur PNG baru beneran kebaca pas preview
+                activeCosmetic.partMapDataUrl = null;
+                activeCosmetic.textured = false;
                 activeCosmetic.textureDataUrl = dataUrl;
             }
             if (textureFileLabel) textureFileLabel.textContent = file.name;
@@ -1374,7 +1454,7 @@ export function initCosmeticsStudio(bridge) {
             panel.open = true;
             if (token) {
                 setWorkspace("studio");
-                fetchCatalog();
+                fetchCatalog({ switchToCatalog: true });
             } else if (!licParam) {
                 setWorkspace("studio");
                 setStudioSubTab("connect");
@@ -1385,7 +1465,8 @@ export function initCosmeticsStudio(bridge) {
             if (!token) setWorkspace("store");
             fetchSellerStore();
         }
-        if (!token && !licParam && (params.get("server") || params.get("code"))) {
+        const hasRelayParams = Boolean(params.get("server") || params.get("serverId") || params.get("code") || params.get("pairCode"));
+        if (!token && !licParam && hasRelayParams) {
             setWorkspace("relay");
         }
     }

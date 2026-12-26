@@ -772,6 +772,87 @@ body {
     white-space: nowrap;
 }
 
+/* balikin scroll horizontal buat nilai panjang di payload relay biar skin ID sama geometry kebaca utuh */
+.info-kv strong.relay-scroll-value {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 195px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    text-overflow: clip;
+    text-align: right;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.info-kv strong.relay-scroll-value::-webkit-scrollbar {
+    display: none;
+}
+
+/* rapihin baris daftar player online di tab Live Relay biar badge online sejajar di kanan */
+#relayPlayersList .relay-player-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 8px;
+}
+
+.relay-player-main {
+    min-width: 0;
+}
+
+.relay-player-name {
+    display: block;
+    color: #f3f4f6;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.relay-player-name::-webkit-scrollbar,
+.relay-player-uuid::-webkit-scrollbar {
+    display: none;
+}
+
+.relay-player-uuid {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: 10px;
+    white-space: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.relay-player-badge {
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    background: rgba(34, 197, 94, 0.18);
+    color: #86efac;
+    white-space: nowrap;
+}
+
+.relay-player-badge.offline {
+    background: rgba(156, 163, 175, 0.16);
+    color: var(--text-muted);
+}
+
+.relay-empty-message {
+    margin: 0;
+    padding: 6px 2px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
 .relay-live-row {
     display: flex;
     align-items: center;
