@@ -5,6 +5,7 @@
     import MobileBottomBar from "./components/MobileBottomBar.svelte";
     import OutlinerPanel from "./components/OutlinerPanel.svelte";
     import StatusBar from "./components/StatusBar.svelte";
+    import TimelineDock from "./components/TimelineDock.svelte";
     import ToastStack from "./components/ToastStack.svelte";
     import ToolRail from "./components/ToolRail.svelte";
     import TopBar from "./components/TopBar.svelte";
@@ -132,6 +133,21 @@
             } else if (key === "u") {
                 event.preventDefault();
                 workbench.toggleRightPanel("uv");
+            } else if (key === "t") {
+                event.preventDefault();
+                workbench.toggleTimeline();
+            } else if (key === " " && workbench.timelineOpen) {
+                event.preventDefault();
+                workbench.togglePlayAnimation();
+            } else if (key === "k" && workbench.timelineOpen) {
+                event.preventDefault();
+                workbench.addKeyframeForSelectedBone("all");
+            } else if (key === "arrowleft" && workbench.timelineOpen) {
+                event.preventDefault();
+                workbench.stepAnimFrame(-1);
+            } else if (key === "arrowright" && workbench.timelineOpen) {
+                event.preventDefault();
+                workbench.stepAnimFrame(1);
             } else if (key === "q") {
                 event.preventDefault();
                 workbench.toggleSpace();
@@ -200,7 +216,16 @@
 
         <div class="center-pane">
             <ToolRail />
-            <ViewportCanvas />
+            <div class="viewport-column">
+                <div class="viewport-slot">
+                    <ViewportCanvas />
+                </div>
+                {#if workbench.timelineOpen}
+                    <div class={["dock-timeline", { "is-expanded": workbench.mobileSheetExpanded }]}>
+                        <TimelineDock />
+                    </div>
+                {/if}
+            </div>
         </div>
 
         {#if workbench.rightPanelOpen}
@@ -270,6 +295,30 @@
         overflow: hidden;
     }
 
+    .viewport-column {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .viewport-slot {
+        flex: 1;
+        min-height: 0;
+        min-width: 0;
+        display: flex;
+        overflow: hidden;
+    }
+
+    .dock-timeline {
+        height: 224px;
+        flex-shrink: 0;
+        border-top: 1px solid var(--border-strong);
+        overflow: hidden;
+    }
+
     .splitter {
         width: 4px;
         flex-shrink: 0;
@@ -301,7 +350,8 @@
 
         /* di hp panel jadi bottom sheet lebar penuh di bawah biar model di atas tetap keliatan dan ga pernah kepotong */
         .dock-left,
-        .dock-right {
+        .dock-right,
+        .dock-timeline {
             position: absolute;
             left: 0;
             right: 0;
@@ -317,7 +367,8 @@
         }
 
         .dock-left.is-expanded,
-        .dock-right.is-expanded {
+        .dock-right.is-expanded,
+        .dock-timeline.is-expanded {
             height: min(74dvh, 580px);
         }
     }

@@ -2,6 +2,7 @@
     import Bone from "@lucide/svelte/icons/bone";
     import Box from "@lucide/svelte/icons/box";
     import Brush from "@lucide/svelte/icons/brush";
+    import Clapperboard from "@lucide/svelte/icons/clapperboard";
     import Copy from "@lucide/svelte/icons/copy";
     import FlipHorizontal2 from "@lucide/svelte/icons/flip-horizontal-2";
     import Focus from "@lucide/svelte/icons/focus";
@@ -92,6 +93,14 @@
             title="Buka UV Editor & Pixel Painter (U)"
         >
             <Palette size={14} />
+        </button>
+        <button
+            type="button"
+            class={["rail-btn", { "is-active": workbench.timelineOpen }]}
+            onclick={() => workbench.toggleTimeline()}
+            title="Timeline Animasi Keyframe (T)"
+        >
+            <Clapperboard size={14} />
         </button>
     </div>
 

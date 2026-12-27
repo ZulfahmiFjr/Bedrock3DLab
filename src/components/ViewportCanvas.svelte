@@ -105,6 +105,17 @@
 
     <!-- info minimal di pojok kiri atas tanpa ganggu area model -->
     <div class="vp-hud-tl">
+        {#if workbench.timelineOpen}
+            <button
+                type="button"
+                class={["anim-badge mono", { "is-playing": workbench.isPlaying }]}
+                onclick={() => workbench.togglePlayAnimation()}
+                title="Klik atau tekan Space untuk Play / Pause"
+            >
+                <span class="anim-dot"></span>
+                <span>{workbench.isPlaying ? "PLAYING" : "ANIMATE"} · {workbench.animTime.toFixed(2)}s</span>
+            </button>
+        {/if}
         {#if workbench.tool === "paint"}
             <button
                 type="button"
@@ -288,6 +299,37 @@
         height: 8px;
         border-radius: 2px;
         border: 1px solid rgba(255, 255, 255, 0.65);
+        flex-shrink: 0;
+    }
+
+    .anim-badge {
+        pointer-events: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 3px;
+        border: 1px solid rgba(217, 155, 56, 0.55);
+        background: rgba(45, 34, 18, 0.9);
+        color: #f6d08a;
+        font-size: 10px;
+        font-weight: 600;
+        flex-shrink: 0;
+        cursor: pointer;
+    }
+
+    .anim-badge.is-playing {
+        border-color: rgba(63, 185, 104, 0.65);
+        background: rgba(18, 42, 27, 0.9);
+        color: #8ee5ac;
+    }
+
+    .anim-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
         flex-shrink: 0;
     }
 

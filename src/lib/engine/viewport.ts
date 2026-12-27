@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+import type { BonePoseDelta } from "../types/animation";
 import type {
     BedrockBone,
     BedrockCube,
@@ -1105,6 +1106,98 @@ export class ViewportEngine {
         }
         this.requestRender();
         return true;
+    }
+
+    public resetAllBonesToBindPose(): void {
+        for (const group of this.boneMap.values()) {
+            const initPos = group.userData.initialPosition as THREE.Vector3 | undefined;
+            const initRot = group.userData.initialRotation as THREE.Euler | undefined;
+            if (initPos) group.position.copy(initPos);
+            if (initRot) group.rotation.copy(initRot);
+            else group.rotation.set(0, 0, 0);
+            group.scale.set(1, 1, 1);
+        }
+        if (this.selectionBoxHelper) {
+            this.selectionBoxHelper.update();
+        }
+        this.requestRender();
+    }
+
+    public applyAnimationPose(poseMap: Record<string, BonePoseDelta>): void {
+        for (const [boneName, group] of this.boneMap.entries()) {
+            const initPos = group.userData.initialPosition as THREE.Vector3 | undefined;
+            const boneData = this.boneDataMap.get(boneName);
+            const bindRot = boneData?.rotation || [0, 0, 0];
+            const delta = poseMap[boneName];
+
+            if (initPos) {
+                if (delta?.position) {
+                    group.position.set(
+                        initPos.x - delta.position[0],
+                        initPos.y + delta.position[1],
+                        initPos.z + delta.position[2]
+                    );
+                } else {
+                    group.position.copy(initPos);
+                }
+            }
+
+            const rx = bindRot[0] + (delta?.rotation?.[0] ?? 0);
+            const ry = bindRot[1] + (delta?.rotation?.[1] ?? 0);
+            const rz = bindRot[2] + (delta?.rotation?.[2] ?? 0);
+            group.rotation.order = "ZYX";
+            group.rotation.set(
+                THREE.MathUtils.degToRad(-rx),
+                THREE.MathUtils.degToRad(-ry),
+                THREE.MathUtils.degToRad(rz)
+            );
+
+            if (delta?.scale) {
+                group.scale.set(
+                    Math.max(0.001, delta.scale[0]),
+                    Math.max(0.001, delta.scale[1]),
+                    Math.max(0.001, delta.scale[2])
+                );
+            } else {
+                group.scale.set(1, 1, 1);
+            }
+        }
+        if (this.selectionBoxHelper) {
+            this.selectionBoxHelper.update();
+        }
+        this.requestRender();
+    }
+
+    public getBoneAnimationDelta(
+        boneName: string
+    ): { position: Vec3; rotation: Vec3; scale: Vec3 } | null {
+        const group = this.boneMap.get(boneName);
+        const boneData = this.boneDataMap.get(boneName);
+        if (!group || !boneData) return null;
+        const initPos = (group.userData.initialPosition as THREE.Vector3 | undefined) ?? new THREE.Vector3();
+        const bindRot = boneData.rotation || [0, 0, 0];
+        const curRotDeg: Vec3 = [
+            normalizeDegrees(-THREE.MathUtils.radToDeg(group.rotation.x)),
+            normalizeDegrees(-THREE.MathUtils.radToDeg(group.rotation.y)),
+            normalizeDegrees(THREE.MathUtils.radToDeg(group.rotation.z)),
+        ];
+        return {
+            position: [
+                cleanNumber(-(group.position.x - initPos.x), 3),
+                cleanNumber(group.position.y - initPos.y, 3),
+                cleanNumber(group.position.z - initPos.z, 3),
+            ],
+            rotation: [
+                cleanNumber(curRotDeg[0] - bindRot[0], 2),
+                cleanNumber(curRotDeg[1] - bindRot[1], 2),
+                cleanNumber(curRotDeg[2] - bindRot[2], 2),
+            ],
+            scale: [
+                cleanNumber(group.scale.x, 3),
+                cleanNumber(group.scale.y, 3),
+                cleanNumber(group.scale.z, 3),
+            ],
+        };
     }
 
     public serializeBoneTransform(boneName: string): SerializedBoneTransform | null {

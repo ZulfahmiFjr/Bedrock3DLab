@@ -1,4 +1,12 @@
 import type {
+    AnimChannel,
+    AnimInterpolation,
+    AnimKeyframe,
+    AnimLoopMode,
+    BedrockAnimationClip,
+    SelectedKeyframeRef,
+} from "../types/animation";
+import type {
     BedrockBone,
     BedrockGeometry,
     BedrockGeometryDocument,
@@ -41,6 +49,20 @@ import {
     computeCubeUvRects,
     type UvFaceRect,
 } from "../paint/uvLayout";
+import {
+    createBlankAnimationClip,
+    createEmptyBoneTrack,
+    createPresetAnimation,
+    exportBedrockAnimationJson,
+    generateAnimUid,
+    isBedrockAnimationDocument,
+    parseBedrockAnimationJson,
+} from "../animation/codec";
+import {
+    evaluateAnimationAtTime,
+    getDefaultChannelValue,
+    sortKeyframes,
+} from "../animation/evaluator";
 import {
     convertBbmodelToBedrockDocument,
     isBbmodelDocument,
@@ -153,6 +175,7 @@ class WorkbenchStore {
     // state layout docked workbench
     public leftPanelOpen = $state(true);
     public rightPanelOpen = $state(true);
+    public timelineOpen = $state(false);
     public mobileSheetExpanded = $state(false);
     public leftWidth = $state(252);
     public rightWidth = $state(292);
@@ -160,6 +183,15 @@ class WorkbenchStore {
     public commandPaletteOpen = $state(false);
     public outlinerQuery = $state("");
     public toasts = $state<ToastItem[]>([]);
+
+    // state timeline animasi keyframe & playback
+    public animations = $state<BedrockAnimationClip[]>([]);
+    public activeAnimationId = $state<string | null>(null);
+    public animTime = $state(0);
+    public isPlaying = $state(false);
+    public animSpeed = $state(1);
+    public autoKeyEnabled = $state(true);
+    public selectedKeyframe = $state<SelectedKeyframeRef | null>(null);
 
     // state live skin relay
     public relayUrl = $state(getDefaultRelayUrl());
@@ -175,6 +207,9 @@ class WorkbenchStore {
     public relayLiveSyncEnabled = $state(true);
 
     // state turunan (Svelte 5 derived)
+    public activeAnimation = $derived<BedrockAnimationClip | null>(
+        this.animations.find((a) => a.id === this.activeAnimationId) ?? null
+    );
     public geometries = $derived<BedrockGeometry[]>(
         this.modelData?.["minecraft:geometry"] ?? []
     );
@@ -217,6 +252,8 @@ class WorkbenchStore {
     private lastSkinApplySentAt = 0;
     private liveSyncSeq = 0;
     private initializedFromUrl = false;
+    private playbackRafId: number | null = null;
+    private playbackLastTs = 0;
 
     constructor() {
         this.relayClient = new RelayClient({
@@ -310,6 +347,7 @@ class WorkbenchStore {
         // di layar hp cuma boleh satu drawer kebuka biar ga nutupin tombol tutup
         if (next && this.isCompactViewport()) {
             this.rightPanelOpen = false;
+            if (this.timelineOpen) this.setTimelineOpen(false);
         }
     }
 
@@ -323,13 +361,43 @@ class WorkbenchStore {
         this.rightPanelOpen = next;
         if (next && this.isCompactViewport()) {
             this.leftPanelOpen = false;
+            if (this.timelineOpen) this.setTimelineOpen(false);
         }
+    }
+
+    public setTimelineOpen(open: boolean): void {
+        if (open === this.timelineOpen) return;
+        this.timelineOpen = open;
+        if (open) {
+            if (this.isCompactViewport()) {
+                this.leftPanelOpen = false;
+                this.rightPanelOpen = false;
+            }
+            if (this.animations.length === 0) {
+                const starter = createPresetAnimation("idle", this.allBoneNames);
+                this.animations = [starter];
+                this.activeAnimationId = starter.id;
+                this.animTime = 0;
+            }
+            this.setPickMode("bone");
+            this.applyCurrentAnimationPose();
+        } else {
+            this.pauseAnimation();
+            this.selectedKeyframe = null;
+            this.engine?.resetAllBonesToBindPose();
+            this.refreshSelectedValues();
+        }
+    }
+
+    public toggleTimeline(): void {
+        this.setTimelineOpen(!this.timelineOpen);
     }
 
     public closeMobileDrawers(): void {
         if (this.isCompactViewport()) {
             this.leftPanelOpen = false;
             this.rightPanelOpen = false;
+            if (this.timelineOpen) this.setTimelineOpen(false);
             this.mobileSheetExpanded = false;
         }
     }
@@ -367,6 +435,7 @@ class WorkbenchStore {
     }
 
     public detachViewport(): void {
+        this.pauseAnimation();
         this.clearLiveTimers();
         this.engine = null;
     }
@@ -583,10 +652,21 @@ class WorkbenchStore {
     }
 
     public handleViewportBoneTransformStart(): void {
+        if (this.timelineOpen) {
+            this.pauseAnimation();
+            return;
+        }
         this.activeGizmoBeforeSnapshot = this.captureSnapshot();
     }
 
     public handleViewportBoneTransformChange(boneName: string, immediate: boolean): void {
+        if (this.timelineOpen && this.activeAnimation) {
+            if (immediate && this.autoKeyEnabled) {
+                this.recordBoneDeltaToActiveClip(boneName);
+            }
+            this.refreshSelectedValues();
+            return;
+        }
         if (immediate) {
             this.syncBoneTransformsIntoDocument();
             this.commitSnapshot(`Transform bone ${boneName}`, this.activeGizmoBeforeSnapshot);
@@ -1001,7 +1081,33 @@ class WorkbenchStore {
                 if (this.canLiveSyncToRelay()) {
                     this.scheduleLiveSync({ immediate: true, fullSync: true });
                 }
+                if (imported.embeddedAnimations.length > 0) {
+                    this.animations = imported.embeddedAnimations;
+                    this.activeAnimationId = imported.embeddedAnimations[0].id;
+                    this.animTime = 0;
+                    this.selectedKeyframe = null;
+                    this.pushToast(
+                        "success",
+                        `Import Blockbench ${file.name} berhasil (+${imported.embeddedAnimations.length} animasi)`
+                    );
+                    return;
+                }
                 this.pushToast("success", `Import Blockbench ${file.name} berhasil`);
+                return;
+            }
+            if (isBedrockAnimationDocument(parsed)) {
+                const importedClips = parseBedrockAnimationJson(parsed);
+                if (importedClips.length === 0) {
+                    this.pushToast("warning", "File animasi tidak memiliki clip yang valid");
+                    return;
+                }
+                this.animations = [...this.animations, ...importedClips];
+                this.activeAnimationId = importedClips[0].id;
+                this.animTime = 0;
+                this.selectedKeyframe = null;
+                this.setTimelineOpen(true);
+                this.applyCurrentAnimationPose();
+                this.pushToast("success", `Import ${importedClips.length} animasi dari ${file.name}`);
                 return;
             }
             const normalized = normalizeBedrockGeometryJson(parsed);
@@ -1338,6 +1444,13 @@ class WorkbenchStore {
 
     public commitBoneNumeric(before: DocumentSnapshot | null): void {
         if (!this.selectedBoneName) return;
+        if (this.timelineOpen && this.activeAnimation) {
+            if (this.autoKeyEnabled) {
+                this.recordBoneDeltaToActiveClip(this.selectedBoneName);
+            }
+            this.refreshSelectedValues();
+            return;
+        }
         this.syncBoneTransformsIntoDocument();
         this.commitSnapshot(`Edit bone ${this.selectedBoneName}`, before);
         this.refreshSelectedValues();
@@ -1507,6 +1620,366 @@ class WorkbenchStore {
             before,
             `Edit UV ${face}`
         );
+    }
+
+    // === TIMELINE KEYFRAME ANIMATION & LIVE PLAYBACK ===
+
+    private snapAnimTime(rawTime: number, clip: BedrockAnimationClip): number {
+        const clamped = Math.max(0, Math.min(clip.length, rawTime));
+        const fps = Math.max(1, clip.snappingFps || 20);
+        return cleanNumber(Math.round(clamped * fps) / fps, 4);
+    }
+
+    public applyCurrentAnimationPose(): void {
+        const clip = this.activeAnimation;
+        if (!this.engine || !clip) return;
+        const pose = evaluateAnimationAtTime(clip, this.animTime);
+        this.engine.applyAnimationPose(pose);
+        this.refreshSelectedValues();
+    }
+
+    public setAnimTime(nextTime: number): void {
+        const clip = this.activeAnimation;
+        if (!clip) return;
+        this.animTime = cleanNumber(Math.max(0, Math.min(clip.length, nextTime)), 4);
+        this.applyCurrentAnimationPose();
+    }
+
+    public stepAnimFrame(deltaFrames: number): void {
+        const clip = this.activeAnimation;
+        if (!clip) return;
+        this.pauseAnimation();
+        const step = 1 / Math.max(1, clip.snappingFps || 20);
+        this.setAnimTime(this.snapAnimTime(this.animTime + deltaFrames * step, clip));
+    }
+
+    public playAnimation(): void {
+        const clip = this.activeAnimation;
+        if (!clip) return;
+        if (!this.timelineOpen) this.setTimelineOpen(true);
+        if (this.animTime >= clip.length && clip.loop !== "hold") {
+            this.animTime = 0;
+        }
+        this.isPlaying = true;
+        this.playbackLastTs = performance.now();
+        if (this.playbackRafId === null) {
+            this.playbackRafId = requestAnimationFrame(this.tickPlayback);
+        }
+    }
+
+    public pauseAnimation(): void {
+        this.isPlaying = false;
+        if (this.playbackRafId !== null) {
+            cancelAnimationFrame(this.playbackRafId);
+            this.playbackRafId = null;
+        }
+    }
+
+    public togglePlayAnimation(): void {
+        if (this.isPlaying) this.pauseAnimation();
+        else this.playAnimation();
+    }
+
+    public stopAnimation(): void {
+        this.pauseAnimation();
+        this.setAnimTime(0);
+    }
+
+    private tickPlayback = (now: number): void => {
+        this.playbackRafId = null;
+        if (!this.isPlaying || !this.activeAnimation) return;
+        const clip = this.activeAnimation;
+        const dt = Math.min(0.1, Math.max(0, (now - this.playbackLastTs) / 1000));
+        this.playbackLastTs = now;
+
+        let next = this.animTime + dt * this.animSpeed;
+        if (next >= clip.length) {
+            if (clip.loop === "loop") {
+                next = clip.length > 0 ? next % clip.length : 0;
+            } else if (clip.loop === "hold") {
+                this.animTime = clip.length;
+                this.applyCurrentAnimationPose();
+                this.pauseAnimation();
+                return;
+            } else {
+                this.animTime = 0;
+                this.applyCurrentAnimationPose();
+                this.pauseAnimation();
+                return;
+            }
+        }
+        this.animTime = cleanNumber(next, 4);
+        this.applyCurrentAnimationPose();
+        this.playbackRafId = requestAnimationFrame(this.tickPlayback);
+    };
+
+    public selectAnimation(clipId: string): void {
+        this.pauseAnimation();
+        this.activeAnimationId = clipId;
+        this.animTime = 0;
+        this.selectedKeyframe = null;
+        if (this.timelineOpen) {
+            this.applyCurrentAnimationPose();
+        }
+    }
+
+    public createNewAnimation(name?: string): void {
+        this.pauseAnimation();
+        const clipName = name?.trim() || `animation.model.clip_${this.animations.length + 1}`;
+        const clip = createBlankAnimationClip(clipName, 2);
+        this.animations = [...this.animations, clip];
+        this.activeAnimationId = clip.id;
+        this.animTime = 0;
+        this.selectedKeyframe = null;
+        if (this.timelineOpen) {
+            this.applyCurrentAnimationPose();
+        }
+        this.pushToast("info", `Animasi '${clip.name}' dibuat`);
+    }
+
+    public loadPresetAnimation(preset: "idle" | "walk" | "wave"): void {
+        this.pauseAnimation();
+        const clip = createPresetAnimation(preset, this.allBoneNames);
+        this.animations = [...this.animations, clip];
+        this.activeAnimationId = clip.id;
+        this.animTime = 0;
+        this.selectedKeyframe = null;
+        if (!this.timelineOpen) {
+            this.setTimelineOpen(true);
+        } else {
+            this.applyCurrentAnimationPose();
+        }
+        this.playAnimation();
+        this.pushToast("success", `Preset '${clip.name}' dimuat & diputar`);
+    }
+
+    public renameActiveAnimation(nextName: string): void {
+        const clip = this.activeAnimation;
+        const clean = nextName.trim();
+        if (!clip || !clean) return;
+        clip.name = clean;
+        this.animations = [...this.animations];
+    }
+
+    public setActiveAnimationLoop(loop: AnimLoopMode): void {
+        const clip = this.activeAnimation;
+        if (!clip) return;
+        clip.loop = loop;
+        this.animations = [...this.animations];
+    }
+
+    public setActiveAnimationLength(lengthSec: number): void {
+        const clip = this.activeAnimation;
+        if (!clip || !Number.isFinite(lengthSec)) return;
+        clip.length = Math.max(0.1, Math.min(60, cleanNumber(lengthSec, 2)));
+        if (this.animTime > clip.length) {
+            this.animTime = clip.length;
+        }
+        this.animations = [...this.animations];
+        this.applyCurrentAnimationPose();
+    }
+
+    public deleteActiveAnimation(): void {
+        const clip = this.activeAnimation;
+        if (!clip) return;
+        this.pauseAnimation();
+        const remaining = this.animations.filter((a) => a.id !== clip.id);
+        this.animations = remaining;
+        this.activeAnimationId = remaining[0]?.id ?? null;
+        this.animTime = 0;
+        this.selectedKeyframe = null;
+        if (this.activeAnimation) {
+            this.applyCurrentAnimationPose();
+        } else {
+            this.engine?.resetAllBonesToBindPose();
+        }
+        this.pushToast("info", `Animasi '${clip.name}' dihapus`);
+    }
+
+    public upsertKeyframe(
+        boneName: string,
+        channel: AnimChannel,
+        time: number,
+        value: Vec3,
+        interpolation: AnimInterpolation = "linear"
+    ): AnimKeyframe | null {
+        const clip = this.activeAnimation;
+        if (!clip) return null;
+        if (!clip.bones[boneName]) {
+            clip.bones[boneName] = createEmptyBoneTrack();
+        }
+        const snappedTime = this.snapAnimTime(time, clip);
+        const list = clip.bones[boneName][channel];
+        const existing = list.find((k) => Math.abs(k.time - snappedTime) < 0.005);
+        let result: AnimKeyframe;
+        if (existing) {
+            existing.value = [cleanNumber(value[0], 3), cleanNumber(value[1], 3), cleanNumber(value[2], 3)];
+            result = existing;
+        } else {
+            result = {
+                id: generateAnimUid("kf"),
+                time: snappedTime,
+                value: [cleanNumber(value[0], 3), cleanNumber(value[1], 3), cleanNumber(value[2], 3)],
+                interpolation,
+            };
+            clip.bones[boneName][channel] = sortKeyframes([...list, result]);
+        }
+        this.animations = [...this.animations];
+        this.selectedKeyframe = { boneName, channel, keyframeId: result.id };
+        return result;
+    }
+
+    private recordBoneDeltaToActiveClip(boneName: string): void {
+        if (!this.engine || !this.activeAnimation) return;
+        const delta = this.engine.getBoneAnimationDelta(boneName);
+        if (!delta) return;
+        const track = this.activeAnimation.bones[boneName];
+        const hasPos = delta.position.some((v) => Math.abs(v) > 0.005) || (track?.position.length ?? 0) > 0;
+        const hasRot = delta.rotation.some((v) => Math.abs(v) > 0.05) || (track?.rotation.length ?? 0) > 0;
+        const hasScale = delta.scale.some((v) => Math.abs(v - 1) > 0.005) || (track?.scale.length ?? 0) > 0;
+
+        if (hasRot) this.upsertKeyframe(boneName, "rotation", this.animTime, delta.rotation, "catmullrom");
+        if (hasPos) this.upsertKeyframe(boneName, "position", this.animTime, delta.position, "catmullrom");
+        if (hasScale) this.upsertKeyframe(boneName, "scale", this.animTime, delta.scale, "linear");
+    }
+
+    public addKeyframeForSelectedBone(channel: AnimChannel | "all" = "rotation"): void {
+        if (!this.activeAnimation) {
+            this.createNewAnimation();
+        }
+        const boneName = this.selectedBoneName ?? this.allBoneNames[0];
+        if (!boneName) {
+            this.pushToast("warning", "Pilih bone terlebih dahulu untuk menambah keyframe");
+            return;
+        }
+        const delta = this.engine?.getBoneAnimationDelta(boneName) ?? {
+            position: [0, 0, 0] as Vec3,
+            rotation: [0, 0, 0] as Vec3,
+            scale: [1, 1, 1] as Vec3,
+        };
+        if (channel === "all") {
+            this.upsertKeyframe(boneName, "rotation", this.animTime, delta.rotation, "catmullrom");
+            this.upsertKeyframe(boneName, "position", this.animTime, delta.position, "catmullrom");
+            this.upsertKeyframe(boneName, "scale", this.animTime, delta.scale, "linear");
+        } else {
+            this.upsertKeyframe(
+                boneName,
+                channel,
+                this.animTime,
+                delta[channel] ?? getDefaultChannelValue(channel),
+                channel === "scale" ? "linear" : "catmullrom"
+            );
+        }
+        this.applyCurrentAnimationPose();
+        this.pushToast("info", `Keyframe ${boneName} (${channel}) di ${this.animTime.toFixed(2)}s`);
+    }
+
+    public getSelectedKeyframeObject(): AnimKeyframe | null {
+        const clip = this.activeAnimation;
+        const ref = this.selectedKeyframe;
+        if (!clip || !ref) return null;
+        return clip.bones[ref.boneName]?.[ref.channel]?.find((k) => k.id === ref.keyframeId) ?? null;
+    }
+
+    public selectKeyframe(ref: SelectedKeyframeRef | null): void {
+        this.selectedKeyframe = ref;
+        if (!ref || !this.activeAnimation) return;
+        const kf = this.activeAnimation.bones[ref.boneName]?.[ref.channel]?.find(
+            (k) => k.id === ref.keyframeId
+        );
+        if (kf) {
+            this.pauseAnimation();
+            this.selectBone(ref.boneName);
+            this.setAnimTime(kf.time);
+        }
+    }
+
+    public moveKeyframeTime(
+        boneName: string,
+        channel: AnimChannel,
+        keyframeId: string,
+        rawTime: number
+    ): void {
+        const clip = this.activeAnimation;
+        if (!clip) return;
+        const list = clip.bones[boneName]?.[channel];
+        if (!list) return;
+        const kf = list.find((k) => k.id === keyframeId);
+        if (!kf) return;
+        kf.time = this.snapAnimTime(rawTime, clip);
+        clip.bones[boneName][channel] = sortKeyframes(list);
+        this.animations = [...this.animations];
+        this.animTime = kf.time;
+        this.applyCurrentAnimationPose();
+    }
+
+    public updateSelectedKeyframeValue(axis: 0 | 1 | 2, value: number): void {
+        const kf = this.getSelectedKeyframeObject();
+        if (!kf || !Number.isFinite(value)) return;
+        kf.value[axis] = cleanNumber(value, 3);
+        this.animations = [...this.animations];
+        this.applyCurrentAnimationPose();
+    }
+
+    public setSelectedKeyframeInterpolation(interp: AnimInterpolation): void {
+        const kf = this.getSelectedKeyframeObject();
+        if (!kf) return;
+        kf.interpolation = interp;
+        this.animations = [...this.animations];
+        this.applyCurrentAnimationPose();
+    }
+
+    public deleteSelectedKeyframe(): void {
+        const clip = this.activeAnimation;
+        const ref = this.selectedKeyframe;
+        if (!clip || !ref) return;
+        const track = clip.bones[ref.boneName];
+        if (!track) return;
+        track[ref.channel] = track[ref.channel].filter((k) => k.id !== ref.keyframeId);
+        if (
+            track.rotation.length === 0 &&
+            track.position.length === 0 &&
+            track.scale.length === 0
+        ) {
+            delete clip.bones[ref.boneName];
+        }
+        this.selectedKeyframe = null;
+        this.animations = [...this.animations];
+        this.applyCurrentAnimationPose();
+    }
+
+    public async importAnimationFile(file: File): Promise<void> {
+        try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            const clips = parseBedrockAnimationJson(parsed);
+            if (clips.length === 0) {
+                this.pushToast("error", "File tidak berisi data Bedrock .animation.json yang valid");
+                return;
+            }
+            this.animations = [...this.animations, ...clips];
+            this.activeAnimationId = clips[0].id;
+            this.animTime = 0;
+            this.selectedKeyframe = null;
+            if (!this.timelineOpen) this.setTimelineOpen(true);
+            else this.applyCurrentAnimationPose();
+            this.pushToast("success", `Import ${clips.length} animasi dari ${file.name}`);
+        } catch {
+            this.pushToast("error", `Gagal membaca file animasi ${file.name}`);
+        }
+    }
+
+    public exportAnimationsJson(): void {
+        if (this.animations.length === 0) {
+            this.pushToast("warning", "Belum ada animasi untuk diexport");
+            return;
+        }
+        const payload = exportBedrockAnimationJson(this.animations);
+        const base = makeSafeFileName(
+            this.activeGeometryIdentifier.replace(/^geometry\./i, "") || "model"
+        );
+        downloadJsonFile(payload, `${base}.animation.json`);
+        this.pushToast("success", `Export selesai (${base}.animation.json)`);
     }
 
     // === UNDO / REDO ===

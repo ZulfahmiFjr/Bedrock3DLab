@@ -1,3 +1,4 @@
+import type { BedrockAnimationClip } from "../types/animation";
 import type {
     BedrockBone,
     BedrockCube,
@@ -7,6 +8,7 @@ import type {
     Vec2,
     Vec3,
 } from "../types/bedrock";
+import { parseBbmodelAnimations } from "../animation/codec";
 import { cleanNumber } from "./exporter";
 
 interface BbmodelFace {
@@ -71,6 +73,7 @@ export interface BbmodelImportResult {
     document: BedrockGeometryDocument;
     embeddedTextureUrl: string | null;
     embeddedTextureName: string | null;
+    embeddedAnimations: BedrockAnimationClip[];
     modelName: string;
 }
 
@@ -330,10 +333,13 @@ export function convertBbmodelToBedrockDocument(raw: unknown): BbmodelImportResu
         ],
     };
 
+    const embeddedAnimations = parseBbmodelAnimations(raw as Record<string, unknown>);
+
     return {
         document,
         embeddedTextureUrl,
         embeddedTextureName,
+        embeddedAnimations,
         modelName: bb.name || identifier,
     };
 }

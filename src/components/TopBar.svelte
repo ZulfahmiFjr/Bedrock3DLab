@@ -1,6 +1,7 @@
 <script lang="ts">
     import Box from "@lucide/svelte/icons/box";
     import Camera from "@lucide/svelte/icons/camera";
+    import Clapperboard from "@lucide/svelte/icons/clapperboard";
     import Download from "@lucide/svelte/icons/download";
     import FilePlus from "@lucide/svelte/icons/file-plus";
     import FolderOpen from "@lucide/svelte/icons/folder-open";
@@ -119,6 +120,16 @@
     </div>
 
     <div class="topbar-right">
+        <button
+            type="button"
+            class={["wb-btn wb-btn-ghost compact-btn", { "is-active": workbench.timelineOpen }]}
+            onclick={() => workbench.toggleTimeline()}
+            title="Buka / Tutup Timeline Animasi (T)"
+        >
+            <Clapperboard size={13} />
+            <span class="hide-sm">Animate</span>
+        </button>
+
         <button
             type="button"
             class="wb-btn wb-btn-ghost cmd-trigger"
