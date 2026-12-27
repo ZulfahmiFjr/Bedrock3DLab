@@ -24,6 +24,9 @@
             onCubeTransformStart: () => workbench.handleViewportCubeTransformStart(),
             onCubeTransformChange: (delta) => workbench.handleViewportCubeTransformChange(delta),
             onCameraProjections: (axes) => workbench.handleCameraProjections(axes),
+            onPaint3DStart: (u, v) => workbench.handleViewportPaint3DStart(u, v),
+            onPaint3DMove: (u, v) => workbench.handleViewportPaint3DMove(u, v),
+            onPaint3DEnd: () => workbench.handleViewportPaint3DEnd(),
         });
         workbench.attachViewport(engine);
         return () => {
@@ -102,6 +105,17 @@
 
     <!-- info minimal di pojok kiri atas tanpa ganggu area model -->
     <div class="vp-hud-tl">
+        {#if workbench.tool === "paint"}
+            <button
+                type="button"
+                class="paint-badge mono"
+                onclick={() => workbench.toggle3DPaintMode()}
+                title="Klik atau tekan P untuk keluar dari mode 3D Paint"
+            >
+                <span class="paint-dot" style={`background: ${workbench.paintColor}`}></span>
+                <span>3D PAINT · {workbench.paintTool.toUpperCase()}</span>
+            </button>
+        {/if}
         <span class="hud-geo mono">{workbench.activeGeometryIdentifier}</span>
         {#if workbench.selectedBoneName}
             <span class="hud-sep">›</span>
@@ -250,6 +264,31 @@
         overflow: hidden;
         text-overflow: ellipsis;
         min-width: 0;
+    }
+
+    .paint-badge {
+        pointer-events: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 3px;
+        border: 1px solid rgba(76, 139, 245, 0.6);
+        background: rgba(33, 52, 82, 0.9);
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 600;
+        flex-shrink: 0;
+        cursor: pointer;
+    }
+
+    .paint-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        border: 1px solid rgba(255, 255, 255, 0.65);
+        flex-shrink: 0;
     }
 
     .gizmo-widget {

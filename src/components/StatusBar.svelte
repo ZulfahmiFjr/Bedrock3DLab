@@ -6,6 +6,7 @@
         translate: "Move",
         rotate: "Rotate",
         scale: "Scale",
+        paint: "3D Paint",
     } as const;
 </script>
 

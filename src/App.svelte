@@ -25,7 +25,7 @@
         if (resizingSide === "left") {
             workbench.leftWidth = Math.max(180, Math.min(380, event.clientX));
         } else {
-            workbench.rightWidth = Math.max(240, Math.min(440, window.innerWidth - event.clientX));
+            workbench.rightWidth = Math.max(260, Math.min(560, window.innerWidth - event.clientX));
         }
     }
 
@@ -126,6 +126,12 @@
             } else if (key === "r") {
                 event.preventDefault();
                 workbench.setTool("scale");
+            } else if (key === "p") {
+                event.preventDefault();
+                workbench.toggle3DPaintMode();
+            } else if (key === "u") {
+                event.preventDefault();
+                workbench.toggleRightPanel("uv");
             } else if (key === "q") {
                 event.preventDefault();
                 workbench.toggleSpace();

@@ -1,6 +1,7 @@
 <script lang="ts">
     import Bone from "@lucide/svelte/icons/bone";
     import Box from "@lucide/svelte/icons/box";
+    import Brush from "@lucide/svelte/icons/brush";
     import Copy from "@lucide/svelte/icons/copy";
     import FlipHorizontal2 from "@lucide/svelte/icons/flip-horizontal-2";
     import Focus from "@lucide/svelte/icons/focus";
@@ -11,6 +12,7 @@
     import MousePointer2 from "@lucide/svelte/icons/mouse-pointer-2";
     import Move from "@lucide/svelte/icons/move";
     import PackagePlus from "@lucide/svelte/icons/package-plus";
+    import Palette from "@lucide/svelte/icons/palette";
     import Radio from "@lucide/svelte/icons/radio";
     import Redo2 from "@lucide/svelte/icons/redo-2";
     import RotateCw from "@lucide/svelte/icons/rotate-cw";
@@ -73,6 +75,15 @@
             title="Scale"
         >
             <Maximize2 size={15} />
+        </button>
+        <button
+            type="button"
+            class={["m-btn", { "is-active": workbench.tool === "paint" }]}
+            onclick={() => workbench.toggle3DPaintMode()}
+            aria-label="3D Paint"
+            title="Cat langsung di model 3D"
+        >
+            <Brush size={15} />
         </button>
 
         <span class="m-sep"></span>
@@ -189,6 +200,18 @@
         >
             <SlidersHorizontal size={14} />
             <span>Edit</span>
+        </button>
+        <button
+            type="button"
+            class={[
+                "sheet-tab",
+                { "is-active": workbench.rightPanelOpen && workbench.rightTab === "uv" },
+            ]}
+            onclick={() => workbench.toggleRightPanel("uv")}
+            title="Toggle UV & Pixel Painter"
+        >
+            <Palette size={14} />
+            <span>Paint</span>
         </button>
         <button
             type="button"
@@ -316,8 +339,8 @@
 
         .sheet-tab {
             height: 36px;
-            min-width: 44px;
-            padding: 2px 6px;
+            min-width: 38px;
+            padding: 2px 5px;
             border-radius: 5px;
             border: 1px solid var(--border);
             background: var(--bg-input);
@@ -327,7 +350,7 @@
             align-items: center;
             justify-content: center;
             gap: 2px;
-            font-size: 9.5px;
+            font-size: 9px;
             font-weight: 600;
             cursor: pointer;
         }

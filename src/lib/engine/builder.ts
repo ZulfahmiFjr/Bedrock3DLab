@@ -149,15 +149,33 @@ export async function buildBedrockModel(options: {
     parentGroup: THREE.Group;
     geo: BedrockGeometry;
     textureUrl: string;
+    canvasSource?: HTMLCanvasElement | null;
     existingTexture?: THREE.Texture | null;
     shadingMode: ShadingMode;
     isWebGL2: boolean;
     boneScales?: Record<string, Vec3>;
 }): Promise<BuiltBedrockScene> {
-    const { parentGroup, geo, textureUrl, existingTexture, shadingMode, isWebGL2, boneScales } = options;
+    const {
+        parentGroup,
+        geo,
+        textureUrl,
+        canvasSource,
+        existingTexture,
+        shadingMode,
+        isWebGL2,
+        boneScales,
+    } = options;
     let texture: THREE.Texture;
     if (existingTexture) {
         texture = existingTexture;
+    } else if (canvasSource) {
+        texture = new THREE.CanvasTexture(canvasSource);
+        texture.colorSpace = THREE.NoColorSpace;
+        texture.magFilter = THREE.NearestFilter;
+        texture.minFilter = THREE.NearestFilter;
+        texture.generateMipmaps = false;
+        texture.flipY = false;
+        texture.needsUpdate = true;
     } else {
         const textureLoader = new THREE.TextureLoader();
         texture = await textureLoader.loadAsync(textureUrl);

@@ -26,6 +26,7 @@
     import { getRelayPlayerKey } from "../lib/relay/client";
     import { workbench } from "../lib/state/workbench.svelte";
     import ScrubNumber from "./ScrubNumber.svelte";
+    import UvPaintPanel from "./UvPaintPanel.svelte";
 
     const FACE_TABS: { id: FaceDirection; short: string }[] = [
         { id: "north", short: "N" },
@@ -151,6 +152,13 @@
             </button>
             <button
                 type="button"
+                class={["tab-btn", { "is-active": workbench.rightTab === "uv" }]}
+                onclick={() => (workbench.rightTab = "uv")}
+            >
+                UV &amp; Paint
+            </button>
+            <button
+                type="button"
                 class={["tab-btn", { "is-active": workbench.rightTab === "relay" }]}
                 onclick={() => (workbench.rightTab = "relay")}
             >
@@ -163,7 +171,7 @@
                         },
                     ]}
                 ></span>
-                <span>Live Relay</span>
+                <span>Relay</span>
             </button>
         </div>
 
@@ -1029,6 +1037,8 @@
                     <span>Bake bone scale ke cube saat Export JSON</span>
                 </label>
             </section>
+        {:else if workbench.rightTab === "uv"}
+            <UvPaintPanel />
         {:else}
             <!-- tab live skin relay -->
             <section class="wb-section">
@@ -1243,7 +1253,7 @@
         flex: 1;
         min-width: 0;
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     .tab-btn {

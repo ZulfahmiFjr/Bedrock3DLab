@@ -1,6 +1,7 @@
 <script lang="ts">
     import Bone from "@lucide/svelte/icons/bone";
     import Box from "@lucide/svelte/icons/box";
+    import Brush from "@lucide/svelte/icons/brush";
     import Copy from "@lucide/svelte/icons/copy";
     import FlipHorizontal2 from "@lucide/svelte/icons/flip-horizontal-2";
     import Focus from "@lucide/svelte/icons/focus";
@@ -12,6 +13,7 @@
     import MousePointer2 from "@lucide/svelte/icons/mouse-pointer-2";
     import Move from "@lucide/svelte/icons/move";
     import PackagePlus from "@lucide/svelte/icons/package-plus";
+    import Palette from "@lucide/svelte/icons/palette";
     import Redo2 from "@lucide/svelte/icons/redo-2";
     import RotateCw from "@lucide/svelte/icons/rotate-cw";
     import Trash from "@lucide/svelte/icons/trash";
@@ -74,6 +76,22 @@
             title="Scale (R)"
         >
             <Maximize2 size={15} />
+        </button>
+        <button
+            type="button"
+            class={["rail-btn", { "is-active": workbench.tool === "paint" }]}
+            onclick={() => workbench.toggle3DPaintMode()}
+            title="3D Paint langsung di model (P)"
+        >
+            <Brush size={15} />
+        </button>
+        <button
+            type="button"
+            class={["rail-btn", { "is-active": workbench.rightPanelOpen && workbench.rightTab === "uv" }]}
+            onclick={() => workbench.toggleRightPanel("uv")}
+            title="Buka UV Editor & Pixel Painter (U)"
+        >
+            <Palette size={14} />
         </button>
     </div>
 

@@ -1,10 +1,12 @@
-export type TransformTool = "select" | "translate" | "rotate" | "scale";
+export type TransformTool = "select" | "translate" | "rotate" | "scale" | "paint";
 export type TransformSpace = "local" | "world";
 export type PickMode = "bone" | "cube";
 export type ShadingMode = "minecraft" | "flat" | "solid" | "uv" | "wireframe";
 export type CameraProjection = "perspective" | "orthographic";
-export type RightTab = "inspector" | "relay";
+export type RightTab = "inspector" | "uv" | "relay";
 export type AxisSnapTarget = "+x" | "-x" | "+y" | "-y" | "+z" | "-z" | "home";
+export type PaintTool = "brush" | "eraser" | "fill" | "eyedropper" | "line" | "rect";
+export type UvCanvasMode = "uv" | "paint";
 
 export interface ModelStats {
     boneCount: number;

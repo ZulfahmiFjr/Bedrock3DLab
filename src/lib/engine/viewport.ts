@@ -46,6 +46,9 @@ export interface ViewportCallbacks {
     onCubeTransformStart: (boneName: string, cubeId: string) => void;
     onCubeTransformChange: (delta: CubeGizmoDelta) => void;
     onCameraProjections: (axes: AxisProjection[]) => void;
+    onPaint3DStart?: (u: number, v: number) => void;
+    onPaint3DMove?: (u: number, v: number) => void;
+    onPaint3DEnd?: () => void;
 }
 
 const AXIS_DEFS: { id: AxisSnapTarget; label: string; vec: THREE.Vector3; color: string; positive: boolean }[] = [
@@ -81,8 +84,13 @@ export class ViewportEngine {
     private boneDataMap = new Map<string, BedrockBone>();
     private activeTexture: THREE.Texture | null = null;
     private activeTextureUrl = "";
+    private activeCanvasSource: HTMLCanvasElement | null = null;
+    private activeCanvasWidth = 0;
+    private activeCanvasHeight = 0;
     private texWidth = 64;
     private texHeight = 64;
+    private isPainting3D = false;
+    private paintPointerId: number | null = null;
 
     private selection: SelectionTarget | null = null;
     private hoveredBoneName: string | null = null;
@@ -265,8 +273,9 @@ export class ViewportEngine {
             this.requestRender();
         });
 
-        this.canvas.addEventListener("pointerdown", this.onPointerDown);
+        this.canvas.addEventListener("pointerdown", this.onPointerDown, { capture: true });
         this.canvas.addEventListener("pointerup", this.onPointerUp);
+        this.canvas.addEventListener("pointercancel", this.onPointerUp);
         this.canvas.addEventListener("pointermove", this.onPointerMove);
         this.canvas.addEventListener("pointerleave", this.onPointerLeave);
     }
@@ -342,11 +351,50 @@ export class ViewportEngine {
         });
     }
 
+    private finishPaint3D(): void {
+        if (!this.isPainting3D) return;
+        this.isPainting3D = false;
+        if (this.paintPointerId !== null && this.canvas.hasPointerCapture(this.paintPointerId)) {
+            this.canvas.releasePointerCapture(this.paintPointerId);
+        }
+        this.paintPointerId = null;
+        this.controls.enabled = true;
+        this.callbacks.onPaint3DEnd?.();
+    }
+
     private onPointerDown = (event: PointerEvent): void => {
+        if (this.tool === "paint") {
+            // kalo jari kedua nyentuh pas ngecat di hp, stop ngecat biar OrbitControls bisa pinch zoom
+            if (!event.isPrimary) {
+                this.finishPaint3D();
+                return;
+            }
+            if (event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                const uvHit = this.pickSurfaceUvAt(event.clientX, event.clientY);
+                if (uvHit) {
+                    event.stopPropagation();
+                    this.isPainting3D = true;
+                    this.paintPointerId = event.pointerId;
+                    this.controls.enabled = false;
+                    try {
+                        this.canvas.setPointerCapture(event.pointerId);
+                    } catch {
+                        // abaikan kalo pointer capture ga didukung
+                    }
+                    this.callbacks.onPaint3DStart?.(uvHit.x, uvHit.y);
+                    return;
+                }
+            }
+        }
         this.pointerDownPos = { x: event.clientX, y: event.clientY };
     };
 
     private onPointerUp = (event: PointerEvent): void => {
+        if (this.isPainting3D) {
+            this.finishPaint3D();
+            return;
+        }
+        if (this.tool === "paint") return;
         if (event.button !== 0 || this.transformControls.dragging) return;
         const dx = event.clientX - this.pointerDownPos.x;
         const dy = event.clientY - this.pointerDownPos.y;
@@ -357,6 +405,20 @@ export class ViewportEngine {
     };
 
     private onPointerMove = (event: PointerEvent): void => {
+        if (this.isPainting3D) {
+            const uvHit = this.pickSurfaceUvAt(event.clientX, event.clientY);
+            if (uvHit) {
+                this.callbacks.onPaint3DMove?.(uvHit.x, uvHit.y);
+            }
+            return;
+        }
+        if (this.tool === "paint") {
+            if (event.buttons === 0) {
+                const uvHit = this.pickSurfaceUvAt(event.clientX, event.clientY);
+                this.canvas.style.cursor = uvHit ? "crosshair" : "grab";
+            }
+            return;
+        }
         if (event.buttons !== 0 || this.transformControls.dragging) return;
         const hit = this.pickTargetAt(event.clientX, event.clientY);
         const nextBone = hit?.kind === "bone" ? hit.boneName : null;
@@ -379,6 +441,30 @@ export class ViewportEngine {
             this.requestRender();
         }
     };
+
+    private pickSurfaceUvAt(clientX: number, clientY: number): THREE.Vector2 | null {
+        const rect = this.canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+        this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        this.raycaster.setFromCamera(this.pointerNdc, this.activeCamera);
+        const hits = this.raycaster.intersectObjects(this.modelContainer.children, true);
+        for (const hit of hits) {
+            if (!hit.uv) continue;
+            let curr: THREE.Object3D | null = hit.object;
+            let hidden = false;
+            while (curr && curr !== this.modelContainer) {
+                if (!curr.visible) {
+                    hidden = true;
+                    break;
+                }
+                curr = curr.parent;
+            }
+            if (hidden) continue;
+            return hit.uv;
+        }
+        return null;
+    }
 
     private pickTargetAt(clientX: number, clientY: number): SelectionTarget | null {
         const rect = this.canvas.getBoundingClientRect();
@@ -450,6 +536,10 @@ export class ViewportEngine {
 
     private refreshMaterialHighlights(): void {
         for (const rec of this.cubeMap.values()) {
+            if (this.tool === "paint") {
+                setBedrockMaterialHighlight(rec.material, 0.0);
+                continue;
+            }
             const isSelectedCube = this.selection?.kind === "cube" && this.selection.cubeId === rec.cubeId;
             const isSelectedBone = this.selection?.kind === "bone" && this.selection.boneName === rec.boneName;
             const isHovered =
@@ -547,9 +637,18 @@ export class ViewportEngine {
             selection?: SelectionTarget | null;
             hiddenBones?: Record<string, boolean>;
             boneScales?: Record<string, Vec3>;
+            canvasSource?: HTMLCanvasElement | null;
         } = {}
     ): Promise<void> {
-        const reuseTex = Boolean(this.activeTexture && textureUrl === this.activeTextureUrl);
+        const canvasSource = options.canvasSource ?? null;
+        const reuseTex = Boolean(
+            this.activeTexture &&
+                (canvasSource
+                    ? this.activeCanvasSource === canvasSource &&
+                      this.activeCanvasWidth === canvasSource.width &&
+                      this.activeCanvasHeight === canvasSource.height
+                    : textureUrl === this.activeTextureUrl && !this.activeCanvasSource)
+        );
         this.deselectTarget(false);
         disposeObjectTree(this.modelContainer, !reuseTex);
         this.modelContainer.clear();
@@ -563,13 +662,23 @@ export class ViewportEngine {
             parentGroup: this.modelContainer,
             geo,
             textureUrl,
+            canvasSource,
             existingTexture: reuseTex ? this.activeTexture : null,
             shadingMode: this.shadingMode,
             isWebGL2: this.renderer.capabilities.isWebGL2,
             boneScales: options.boneScales,
         });
         this.activeTexture = built.texture;
+        if (canvasSource) {
+            this.activeTexture.needsUpdate = true;
+            this.activeCanvasWidth = canvasSource.width;
+            this.activeCanvasHeight = canvasSource.height;
+        } else {
+            this.activeCanvasWidth = 0;
+            this.activeCanvasHeight = 0;
+        }
         this.activeTextureUrl = textureUrl;
+        this.activeCanvasSource = canvasSource;
         this.texWidth = built.texWidth;
         this.texHeight = built.texHeight;
         this.boneMap = built.boneMap;
@@ -590,6 +699,37 @@ export class ViewportEngine {
             this.selectTarget(options.selection, false);
         } else {
             this.callbacks.onSelectTarget(null);
+        }
+        this.requestRender();
+    }
+
+    public notifyTexturePainted(): void {
+        if (!this.activeTexture) return;
+        this.activeTexture.needsUpdate = true;
+        this.requestRender();
+    }
+
+    public rebindPaintCanvas(canvas: HTMLCanvasElement): void {
+        const prev = this.activeTexture;
+        const next = new THREE.CanvasTexture(canvas);
+        next.colorSpace = THREE.NoColorSpace;
+        next.magFilter = THREE.NearestFilter;
+        next.minFilter = THREE.NearestFilter;
+        next.generateMipmaps = false;
+        next.flipY = false;
+        next.needsUpdate = true;
+
+        this.activeTexture = next;
+        this.activeCanvasSource = canvas;
+        this.activeCanvasWidth = canvas.width;
+        this.activeCanvasHeight = canvas.height;
+        for (const rec of this.cubeMap.values()) {
+            if (rec.material.uniforms.uMap) {
+                rec.material.uniforms.uMap.value = next;
+            }
+        }
+        if (prev && prev !== next) {
+            prev.dispose();
         }
         this.requestRender();
     }
@@ -630,7 +770,7 @@ export class ViewportEngine {
         this.boneDataMap.set(boneData.name, boneData);
 
         if (this.selection?.kind === "cube" && this.selection.cubeId === cubeId) {
-            if (this.tool !== "select") {
+            if (this.tool !== "select" && this.tool !== "paint") {
                 this.transformControls.attach(nextRec.group);
             }
             this.rebuildSelectionBox(nextRec.group);
@@ -648,6 +788,7 @@ export class ViewportEngine {
             this.selectionBoxHelper = null;
         }
         this.selectionBoxHelper = new THREE.BoxHelper(target, 0x4c8bf5);
+        this.selectionBoxHelper.visible = this.tool !== "paint";
         this.scene.add(this.selectionBoxHelper);
     }
 
@@ -760,18 +901,24 @@ export class ViewportEngine {
     }
 
     public setTool(tool: TransformTool): void {
+        if (this.isPainting3D) this.finishPaint3D();
         this.tool = tool;
-        if (tool === "select") {
+        if (tool === "select" || tool === "paint") {
             this.transformControls.detach();
         } else {
             this.transformControls.setMode(tool);
             this.attachGizmoToSelection();
         }
+        if (this.selectionBoxHelper) {
+            this.selectionBoxHelper.visible = tool !== "paint";
+        }
+        this.canvas.style.cursor = tool === "paint" ? "crosshair" : "default";
+        this.refreshMaterialHighlights();
         this.requestRender();
     }
 
     private attachGizmoToSelection(): void {
-        if (!this.selection || this.tool === "select") {
+        if (!this.selection || this.tool === "select" || this.tool === "paint") {
             this.transformControls.detach();
             return;
         }
@@ -1113,8 +1260,9 @@ export class ViewportEngine {
             this.rafId = null;
         }
         this.resizeObserver.disconnect();
-        this.canvas.removeEventListener("pointerdown", this.onPointerDown);
+        this.canvas.removeEventListener("pointerdown", this.onPointerDown, { capture: true });
         this.canvas.removeEventListener("pointerup", this.onPointerUp);
+        this.canvas.removeEventListener("pointercancel", this.onPointerUp);
         this.canvas.removeEventListener("pointermove", this.onPointerMove);
         this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
         this.deselectTarget(false);

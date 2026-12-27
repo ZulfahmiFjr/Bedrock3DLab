@@ -20,13 +20,27 @@ import type {
     AxisSnapTarget,
     CameraProjection,
     ModelStats,
+    PaintTool,
     PickMode,
     RightTab,
     ShadingMode,
     ToastItem,
     TransformSpace,
     TransformTool,
+    UvCanvasMode,
 } from "../types/workbench";
+import {
+    MINECRAFT_PALETTE,
+    type PaintDabOptions,
+    TexturePainter,
+} from "../paint/canvas";
+import {
+    type BoxUvBounds,
+    computeAllGeometryUvRects,
+    computeBoxUvBounds,
+    computeCubeUvRects,
+    type UvFaceRect,
+} from "../paint/uvLayout";
 import {
     convertBbmodelToBedrockDocument,
     isBbmodelDocument,
@@ -113,7 +127,28 @@ class WorkbenchStore {
     public gridVisible = $state(true);
     public undoCount = $state(0);
     public redoCount = $state(0);
+    public paintUndoCount = $state(0);
+    public paintRedoCount = $state(0);
     public axisProjections = $state<AxisProjection[]>([]);
+
+    // state UV editor 2D sama pixel texture painter
+    public uvCanvasMode = $state<UvCanvasMode>("paint");
+    public paintTool = $state<PaintTool>("brush");
+    public paintColor = $state("#e05555");
+    public paintSize = $state(1);
+    public paintOpacity = $state(1);
+    public paintMirrorX = $state(false);
+    public paintFillTolerance = $state(12);
+    public paintRectFilled = $state(true);
+    public paintShowGrid = $state(true);
+    public paintShowUvOverlay = $state(true);
+    public paintShowAllUvs = $state(false);
+    public uvSnapPixel = $state(true);
+    public activeUvFace = $state<FaceDirection>("north");
+    public recentColors = $state<string[]>(MINECRAFT_PALETTE.slice(0, 8));
+    public textureVersion = $state(0);
+    public paintTexWidth = $state(64);
+    public paintTexHeight = $state(64);
 
     // state layout docked workbench
     public leftPanelOpen = $state(true);
@@ -163,8 +198,13 @@ class WorkbenchStore {
     );
 
     private engine: ViewportEngine | null = null;
+    private painter: TexturePainter | null = null;
+    private loadedPainterUrl = "";
     private undoHistory = new UndoHistory();
+    private undoLedger: ("model" | "paint")[] = [];
+    private redoLedger: ("model" | "paint")[] = [];
     private activeGizmoBeforeSnapshot: DocumentSnapshot | null = null;
+    private prevToolBeforePaint: TransformTool = "translate";
     private relayClient: RelayClient;
     private toastSeq = 0;
     private isApplyingRemoteSync = false;
@@ -364,9 +404,31 @@ class WorkbenchStore {
         return this.modelData["minecraft:geometry"][this.activeGeometryIndex] ?? null;
     }
 
+    private ensurePainter(): TexturePainter | null {
+        if (typeof document === "undefined") return null;
+        if (!this.painter) {
+            this.painter = new TexturePainter(64, 64);
+        }
+        return this.painter;
+    }
+
+    public getPaintCanvas(): HTMLCanvasElement | null {
+        return this.painter?.canvas ?? null;
+    }
+
+    private clearAllHistories(): void {
+        this.undoHistory.clear();
+        this.painter?.clearHistory();
+        this.undoLedger = [];
+        this.redoLedger = [];
+        this.syncHistoryCounts();
+    }
+
     private syncHistoryCounts(): void {
-        this.undoCount = this.undoHistory.undoCount;
-        this.redoCount = this.undoHistory.redoCount;
+        this.paintUndoCount = this.painter?.undoCount ?? 0;
+        this.paintRedoCount = this.painter?.redoCount ?? 0;
+        this.undoCount = this.undoLedger.length;
+        this.redoCount = this.redoLedger.length;
     }
 
     private syncBoneTransformsIntoDocument(): void {
@@ -414,6 +476,8 @@ class WorkbenchStore {
         const after = this.captureSnapshot();
         if (!after) return;
         this.undoHistory.push(label, before, after);
+        this.undoLedger.push("model");
+        this.redoLedger = [];
         this.syncHistoryCounts();
     }
 
@@ -479,6 +543,24 @@ class WorkbenchStore {
         if (!this.engine || !this.modelData || !this.textureDataUrl || this.activeGeometryIndex === null) return;
         const geo = this.modelData["minecraft:geometry"][this.activeGeometryIndex];
         if (!geo) return;
+
+        // sinkronkan tekstur terbaru ke kanvas painter biar cat 2D sama 3D langsung live ke GPU
+        const painter = this.ensurePainter();
+        let canvasSource: HTMLCanvasElement | null = null;
+        if (painter) {
+            if (this.textureDataUrl !== this.loadedPainterUrl) {
+                await painter.loadFromUrl(this.textureDataUrl, true);
+                this.loadedPainterUrl = this.textureDataUrl;
+                this.paintTexWidth = painter.width;
+                this.paintTexHeight = painter.height;
+                this.undoLedger = this.undoLedger.filter((k) => k !== "paint");
+                this.redoLedger = this.redoLedger.filter((k) => k !== "paint");
+                this.syncHistoryCounts();
+                this.textureVersion += 1;
+            }
+            canvasSource = painter.canvas;
+        }
+
         const boneScales = options.boneScales ?? this.engine.getBoneScales();
         const nextSelection = options.selection !== undefined ? options.selection : this.selection;
         this.activeGeometryIdentifier = getGeometryIdentifier(geo, this.activeGeometryIndex);
@@ -487,6 +569,7 @@ class WorkbenchStore {
             selection: nextSelection,
             hiddenBones: this.hiddenBones,
             boneScales,
+            canvasSource,
         });
         this.selection = nextSelection;
         this.refreshTreeAndInspector();
@@ -551,6 +634,288 @@ class WorkbenchStore {
         this.axisProjections = axes;
     }
 
+    // === UV LAYOUT & PIXEL TEXTURE PAINTER ===
+
+    public getUvDimensions(): { width: number; height: number } {
+        const geo = this.getActiveGeometry();
+        const w = Number(geo?.description?.texture_width || geo?.texturewidth || this.paintTexWidth || 64) || 64;
+        const h = Number(geo?.description?.texture_height || geo?.textureheight || this.paintTexHeight || 64) || 64;
+        return { width: w, height: h };
+    }
+
+    public getSelectedCubeUvRects(): UvFaceRect[] {
+        if (this.selection?.kind !== "cube") return [];
+        const geo = this.getActiveGeometry();
+        if (!geo) return [];
+        const found = findCube(geo, this.selection.boneName, this.selection.cubeId);
+        if (!found) return [];
+        return computeCubeUvRects(found.cube, found.bone.name, Boolean(found.bone.mirror));
+    }
+
+    public getSelectedBoxUvBounds(): BoxUvBounds | null {
+        if (this.selection?.kind !== "cube") return null;
+        const geo = this.getActiveGeometry();
+        if (!geo) return null;
+        const found = findCube(geo, this.selection.boneName, this.selection.cubeId);
+        if (!found) return null;
+        return computeBoxUvBounds(found.cube);
+    }
+
+    public getAllGeometryUvRects(): UvFaceRect[] {
+        const geo = this.getActiveGeometry();
+        if (!geo) return [];
+        return computeAllGeometryUvRects(geo);
+    }
+
+    public setPaintColor(hex: string): void {
+        const clean = hex.startsWith("#") ? hex.toLowerCase() : `#${hex.toLowerCase()}`;
+        this.paintColor = clean;
+        const next = [clean, ...this.recentColors.filter((c) => c.toLowerCase() !== clean)].slice(0, 12);
+        this.recentColors = next;
+    }
+
+    public toggle3DPaintMode(): void {
+        if (this.tool === "paint") {
+            this.setTool(this.prevToolBeforePaint === "paint" ? "translate" : this.prevToolBeforePaint);
+        } else {
+            this.prevToolBeforePaint = this.tool;
+            this.setTool("paint");
+        }
+    }
+
+    private getActiveDabOptions(): PaintDabOptions {
+        return {
+            colorHex: this.paintColor,
+            size: this.paintSize,
+            opacity: this.paintOpacity,
+            erase: this.paintTool === "eraser",
+            mirrorX: this.paintMirrorX,
+        };
+    }
+
+    private finalizeCanvasTextureMutation(didResize = false, syncRelay = true): void {
+        if (!this.painter) return;
+        const nextUrl = this.painter.toDataUrl();
+        this.textureDataUrl = nextUrl;
+        this.loadedPainterUrl = nextUrl;
+        this.paintTexWidth = this.painter.width;
+        this.paintTexHeight = this.painter.height;
+        this.textureVersion += 1;
+        this.relayTextureDirty = true;
+        if (this.engine) {
+            if (didResize) {
+                this.engine.rebindPaintCanvas(this.painter.canvas);
+            } else {
+                this.engine.notifyTexturePainted();
+            }
+        }
+        if (syncRelay && this.canLiveSyncToRelay()) {
+            this.scheduleLiveSync({ immediate: true, fullSync: true });
+        }
+    }
+
+    private recordPaintLedgerEntry(): void {
+        this.undoLedger.push("paint");
+        this.redoLedger = [];
+        this.syncHistoryCounts();
+    }
+
+    public startPaintStroke(): void {
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        painter.beginStroke();
+    }
+
+    public paintPixel(px: number, py: number): void {
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        if (painter.paintPoint(px, py, this.getActiveDabOptions())) {
+            this.textureVersion += 1;
+            this.engine?.notifyTexturePainted();
+        }
+    }
+
+    public paintLineSegment(x0: number, y0: number, x1: number, y1: number): void {
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        painter.beginStroke();
+        if (painter.paintLineSegment(x0, y0, x1, y1, this.getActiveDabOptions())) {
+            if (painter.commitStroke("Paint line")) {
+                this.recordPaintLedgerEntry();
+            }
+            this.finalizeCanvasTextureMutation(false, true);
+        }
+    }
+
+    public paintRectangleShape(x0: number, y0: number, x1: number, y1: number): void {
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        painter.beginStroke();
+        if (
+            painter.paintRectangle(x0, y0, x1, y1, {
+                ...this.getActiveDabOptions(),
+                filled: this.paintRectFilled,
+            })
+        ) {
+            if (painter.commitStroke("Paint rectangle")) {
+                this.recordPaintLedgerEntry();
+            }
+            this.finalizeCanvasTextureMutation(false, true);
+        }
+    }
+
+    public paintFloodFill(px: number, py: number): void {
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        if (
+            painter.floodFill(
+                px,
+                py,
+                this.paintColor,
+                this.paintOpacity,
+                this.paintFillTolerance,
+                this.paintMirrorX
+            )
+        ) {
+            this.recordPaintLedgerEntry();
+            this.finalizeCanvasTextureMutation(false, true);
+        }
+    }
+
+    public pickColorAt(px: number, py: number): string | null {
+        const painter = this.ensurePainter();
+        if (!painter) return null;
+        const sampled = painter.sampleColor(px, py);
+        if (!sampled) return null;
+        this.setPaintColor(sampled.hex);
+        return sampled.hex;
+    }
+
+    public endPaintStroke(label = "Paint stroke"): void {
+        if (!this.painter) return;
+        if (this.painter.commitStroke(label)) {
+            this.recordPaintLedgerEntry();
+            this.finalizeCanvasTextureMutation(false, true);
+        }
+    }
+
+    public handleViewportPaint3DStart(u: number, v: number): void {
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        const px = Math.max(0, Math.min(painter.width - 1, Math.floor(u * painter.width)));
+        const py = Math.max(0, Math.min(painter.height - 1, Math.floor(v * painter.height)));
+        if (this.paintTool === "eyedropper") {
+            const hex = this.pickColorAt(px, py);
+            if (hex) this.pushToast("info", `Warna dipilih: ${hex}`);
+            return;
+        }
+        if (this.paintTool === "fill") {
+            this.paintFloodFill(px, py);
+            return;
+        }
+        this.startPaintStroke();
+        this.paintPixel(px, py);
+    }
+
+    public handleViewportPaint3DMove(u: number, v: number): void {
+        if (this.paintTool === "eyedropper" || this.paintTool === "fill") return;
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        const px = Math.max(0, Math.min(painter.width - 1, Math.floor(u * painter.width)));
+        const py = Math.max(0, Math.min(painter.height - 1, Math.floor(v * painter.height)));
+        this.paintPixel(px, py);
+    }
+
+    public handleViewportPaint3DEnd(): void {
+        if (this.paintTool === "eyedropper" || this.paintTool === "fill") return;
+        this.endPaintStroke(this.paintTool === "eraser" ? "3D Erase" : "3D Paint");
+    }
+
+    public generateUvTemplateOnCanvas(allCubes = false): void {
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        const rects = allCubes ? this.getAllGeometryUvRects() : this.getSelectedCubeUvRects();
+        if (rects.length === 0) {
+            this.pushToast("warning", "Pilih cube dulu atau pakai opsi semua cube untuk membuat template UV");
+            return;
+        }
+        const uvDim = this.getUvDimensions();
+        if (painter.stampUvTemplate(rects, uvDim.width, uvDim.height)) {
+            this.recordPaintLedgerEntry();
+            this.finalizeCanvasTextureMutation(false, true);
+            this.pushToast("success", "Template UV diterapkan ke tekstur kanvas");
+        }
+    }
+
+    public resizeTextureCanvas(nextSize: number, mode: "scale" | "clear" | "checker" = "scale"): void {
+        const painter = this.ensurePainter();
+        if (!painter) return;
+        const prevW = painter.width;
+        const prevH = painter.height;
+        if (painter.resize(nextSize, nextSize, mode)) {
+            this.recordPaintLedgerEntry();
+            const resized = prevW !== painter.width || prevH !== painter.height;
+            this.finalizeCanvasTextureMutation(resized, true);
+            this.pushToast("info", `Kanvas tekstur diubah ke ${painter.width}×${painter.height}`);
+        }
+    }
+
+    public exportPaintedTexturePng(): void {
+        const painter = this.ensurePainter();
+        if (!painter) {
+            this.pushToast("warning", "Belum ada tekstur untuk diexport");
+            return;
+        }
+        const base = makeSafeFileName(this.loadedTextureName.replace(/\.png$/i, "") || "texture");
+        painter.downloadPng(`${base}_painted.png`);
+        this.pushToast("success", `Tekstur tersimpan (${base}_painted.png)`);
+    }
+
+    private undoPaintInternal(): boolean {
+        if (!this.painter) return false;
+        const prevW = this.painter.width;
+        const prevH = this.painter.height;
+        if (!this.painter.undo()) return false;
+        const resized = prevW !== this.painter.width || prevH !== this.painter.height;
+        this.finalizeCanvasTextureMutation(resized, true);
+        return true;
+    }
+
+    private redoPaintInternal(): boolean {
+        if (!this.painter) return false;
+        const prevW = this.painter.width;
+        const prevH = this.painter.height;
+        if (!this.painter.redo()) return false;
+        const resized = prevW !== this.painter.width || prevH !== this.painter.height;
+        this.finalizeCanvasTextureMutation(resized, true);
+        return true;
+    }
+
+    public undoPaint(): void {
+        if (!this.undoPaintInternal()) return;
+        // buang entri paint paling akhir dari ledger biar Ctrl+Z tetap sinkron
+        for (let i = this.undoLedger.length - 1; i >= 0; i -= 1) {
+            if (this.undoLedger[i] === "paint") {
+                this.undoLedger.splice(i, 1);
+                this.redoLedger.push("paint");
+                break;
+            }
+        }
+        this.syncHistoryCounts();
+    }
+
+    public redoPaint(): void {
+        if (!this.redoPaintInternal()) return;
+        for (let i = this.redoLedger.length - 1; i >= 0; i -= 1) {
+            if (this.redoLedger[i] === "paint") {
+                this.redoLedger.splice(i, 1);
+                this.undoLedger.push("paint");
+                break;
+            }
+        }
+        this.syncHistoryCounts();
+    }
+
     // === FILE, SAMPLE, & BBMODEL IMPORT ===
 
     public async newBlankModel(): Promise<void> {
@@ -562,8 +927,7 @@ class WorkbenchStore {
         this.loadedJsonName = "custom_model.geo.json";
         this.loadedTextureName = "checker_64x64.png";
         this.hiddenBones = {};
-        this.undoHistory.clear();
-        this.syncHistoryCounts();
+        this.clearAllHistories();
         this.activeGeometryIndex = 0;
         const firstCubeId = doc["minecraft:geometry"][0].bones[0]?.cubes?.[0]?._uid;
         await this.rebuildViewportFromDocument({
@@ -591,8 +955,7 @@ class WorkbenchStore {
             this.loadedJsonName = `${key}.json`;
             this.loadedTextureName = `${key}.png`;
             this.hiddenBones = {};
-            this.undoHistory.clear();
-            this.syncHistoryCounts();
+            this.clearAllHistories();
             this.activeGeometryIndex = 0;
             await this.rebuildViewportFromDocument({
                 preserveCamera: false,
@@ -620,8 +983,7 @@ class WorkbenchStore {
                 this.modelData = doc;
                 this.loadedJsonName = file.name;
                 this.hiddenBones = {};
-                this.undoHistory.clear();
-                this.syncHistoryCounts();
+                this.clearAllHistories();
                 if (imported.embeddedTextureUrl) {
                     this.textureDataUrl = imported.embeddedTextureUrl;
                     this.loadedTextureName = imported.embeddedTextureName || "embedded.png";
@@ -650,8 +1012,7 @@ class WorkbenchStore {
             this.modelData = normalized;
             this.loadedJsonName = file.name;
             this.hiddenBones = {};
-            this.undoHistory.clear();
-            this.syncHistoryCounts();
+            this.clearAllHistories();
             if (!this.textureDataUrl) {
                 this.textureDataUrl = createBlankBedrockProject().textureDataUrl;
                 this.loadedTextureName = "checker_64x64.png";
@@ -1151,8 +1512,20 @@ class WorkbenchStore {
     // === UNDO / REDO ===
 
     public async undo(): Promise<void> {
+        const kind = this.undoLedger[this.undoLedger.length - 1];
+        if (!kind) return;
+        if (kind === "paint") {
+            if (this.undoPaintInternal()) {
+                this.undoLedger.pop();
+                this.redoLedger.push("paint");
+                this.syncHistoryCounts();
+            }
+            return;
+        }
         const entry = this.undoHistory.undo();
         if (!entry) return;
+        this.undoLedger.pop();
+        this.redoLedger.push("model");
         this.syncHistoryCounts();
         this.modelData = deepClone(entry.before.doc);
         this.activeGeometryIndex = entry.before.activeGeometryIndex;
@@ -1165,8 +1538,20 @@ class WorkbenchStore {
     }
 
     public async redo(): Promise<void> {
+        const kind = this.redoLedger[this.redoLedger.length - 1];
+        if (!kind) return;
+        if (kind === "paint") {
+            if (this.redoPaintInternal()) {
+                this.redoLedger.pop();
+                this.undoLedger.push("paint");
+                this.syncHistoryCounts();
+            }
+            return;
+        }
         const entry = this.undoHistory.redo();
         if (!entry) return;
+        this.redoLedger.pop();
+        this.undoLedger.push("model");
         this.syncHistoryCounts();
         this.modelData = deepClone(entry.after.doc);
         this.activeGeometryIndex = entry.after.activeGeometryIndex;
@@ -1561,8 +1946,7 @@ class WorkbenchStore {
             this.activeGeometryIndex = geoIndex;
             this.hiddenBones = {};
             if (!remoteSync) {
-                this.undoHistory.clear();
-                this.syncHistoryCounts();
+                this.clearAllHistories();
                 this.setPickMode("bone");
             }
             await this.rebuildViewportFromDocument({
