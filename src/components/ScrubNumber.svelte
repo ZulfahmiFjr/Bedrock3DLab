@@ -170,6 +170,7 @@
         background: var(--bg-input);
         overflow: hidden;
         cursor: ew-resize;
+        touch-action: pan-y;
         min-width: 0;
         transition: border-color 0.12s ease, background 0.12s ease;
     }

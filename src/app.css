@@ -33,6 +33,7 @@ html,
 body,
 #app {
     width: 100%;
+    max-width: 100%;
     height: 100%;
     margin: 0;
     padding: 0;
@@ -44,6 +45,7 @@ body,
     line-height: 1.4;
     -webkit-font-smoothing: antialiased;
     user-select: none;
+    overscroll-behavior: none;
 }
 
 button,
@@ -99,6 +101,7 @@ select {
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
     transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
@@ -127,6 +130,18 @@ select {
     border-color: var(--accent-hover);
 }
 
+.wb-btn-danger {
+    background: rgba(224, 85, 85, 0.12);
+    border-color: rgba(224, 85, 85, 0.35);
+    color: #f28a8a;
+}
+
+.wb-btn-danger:hover:not(:disabled) {
+    background: rgba(224, 85, 85, 0.22);
+    border-color: rgba(224, 85, 85, 0.6);
+    color: #ffffff;
+}
+
 .wb-btn-ghost {
     background: transparent;
     border-color: transparent;
@@ -148,6 +163,7 @@ select {
 .wb-input,
 .wb-select {
     width: 100%;
+    min-width: 0;
     height: 28px;
     padding: 0 8px;
     border-radius: 4px;
@@ -175,6 +191,7 @@ select {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
 }
 
 .wb-section-head {
@@ -182,6 +199,7 @@ select {
     align-items: center;
     justify-content: space-between;
     gap: 6px;
+    min-width: 0;
 }
 
 .wb-section-title {
@@ -190,12 +208,17 @@ select {
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
 }
 
 .wb-field {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
 }
 
 .wb-field-label {

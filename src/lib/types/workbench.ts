@@ -1,5 +1,6 @@
 export type TransformTool = "select" | "translate" | "rotate" | "scale";
 export type TransformSpace = "local" | "world";
+export type PickMode = "bone" | "cube";
 export type ShadingMode = "minecraft" | "flat" | "solid" | "uv" | "wireframe";
 export type CameraProjection = "perspective" | "orthographic";
 export type RightTab = "inspector" | "relay";
@@ -29,3 +30,7 @@ export interface AxisProjection {
     color: string;
     positive: boolean;
 }
+
+export type OutlinerDragPayload =
+    | { kind: "bone"; boneName: string }
+    | { kind: "cube"; boneName: string; cubeId: string };

@@ -3,8 +3,10 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import type {
     BedrockBone,
+    BedrockCube,
     BedrockGeometry,
     BoneTransformValues,
+    SelectionTarget,
     SerializedBoneTransform,
     Vec3,
 } from "../types/bedrock";
@@ -12,19 +14,37 @@ import type {
     AxisProjection,
     AxisSnapTarget,
     CameraProjection,
+    PickMode,
     ShadingMode,
     TransformSpace,
     TransformTool,
 } from "../types/workbench";
 import { cleanNumber, normalizeDegrees } from "../bedrock/exporter";
-import { buildBedrockModel, disposeObjectTree } from "./builder";
+import {
+    buildBedrockModel,
+    buildCubeRecord,
+    type CubeNodeRecord,
+    disposeObjectTree,
+    getCubeAnchorPivotBedrock,
+} from "./builder";
 import { setBedrockMaterialHighlight, updateBedrockMaterialMode } from "./shaders";
-import { cloneTransformSnapshot, type TransformSnapshot, UndoHistory } from "./undo";
+
+export interface CubeGizmoDelta {
+    boneName: string;
+    cubeId: string;
+    origin: Vec3;
+    size: Vec3;
+    pivot?: Vec3;
+    rotation?: Vec3;
+    finalize: boolean;
+}
 
 export interface ViewportCallbacks {
-    onSelectBone: (boneName: string | null) => void;
-    onTransformChange: (boneName: string, immediate: boolean) => void;
-    onHistoryChange: (undoCount: number, redoCount: number) => void;
+    onSelectTarget: (target: SelectionTarget | null) => void;
+    onBoneTransformStart: (boneName: string) => void;
+    onBoneTransformChange: (boneName: string, immediate: boolean) => void;
+    onCubeTransformStart: (boneName: string, cubeId: string) => void;
+    onCubeTransformChange: (delta: CubeGizmoDelta) => void;
     onCameraProjections: (axes: AxisProjection[]) => void;
 }
 
@@ -57,18 +77,32 @@ export class ViewportEngine {
     private resizeObserver: ResizeObserver;
 
     private boneMap = new Map<string, THREE.Group>();
-    private boneMaterials = new Map<string, THREE.ShaderMaterial[]>();
+    private cubeMap = new Map<string, CubeNodeRecord>();
     private boneDataMap = new Map<string, BedrockBone>();
-    private initialSnapshots = new Map<string, TransformSnapshot>();
-    private selectedBoneName: string | null = null;
+    private activeTexture: THREE.Texture | null = null;
+    private activeTextureUrl = "";
+    private texWidth = 64;
+    private texHeight = 64;
+
+    private selection: SelectionTarget | null = null;
     private hoveredBoneName: string | null = null;
+    private hoveredCubeId: string | null = null;
+    private pickMode: PickMode = "cube";
     private tool: TransformTool = "translate";
     private shadingMode: ShadingMode = "minecraft";
     private snapEnabled = true;
     private gridVisible = true;
 
-    private undoHistory = new UndoHistory();
-    private dragStartSnapshot: { boneName: string; before: TransformSnapshot } | null = null;
+    private dragKind: "bone" | "cube" | null = null;
+    private cubeDragInit: {
+        boneName: string;
+        cubeId: string;
+        startPos: THREE.Vector3;
+        origOrigin: Vec3;
+        origSize: Vec3;
+        origAnchorPivot: Vec3;
+        hadExplicitPivot: boolean;
+    } | null = null;
     private lastTransformFingerprint = "";
     private pointerDownPos = { x: 0, y: 0 };
 
@@ -162,6 +196,32 @@ export class ViewportEngine {
             this.controls.enabled = !event.value;
             this.requestRender();
         });
+
+        this.transformControls.addEventListener("mouseDown", () => {
+            if (!this.selection) return;
+            if (this.selection.kind === "bone") {
+                this.dragKind = "bone";
+                this.callbacks.onBoneTransformStart(this.selection.boneName);
+            } else {
+                const { boneName, cubeId } = this.selection;
+                const rec = this.cubeMap.get(cubeId);
+                const boneData = this.boneDataMap.get(boneName);
+                const cubeData = boneData?.cubes?.find((c) => c._uid === cubeId);
+                if (!rec || !cubeData) return;
+                this.dragKind = "cube";
+                this.cubeDragInit = {
+                    boneName,
+                    cubeId,
+                    startPos: rec.group.position.clone(),
+                    origOrigin: [...cubeData.origin],
+                    origSize: [...cubeData.size],
+                    origAnchorPivot: getCubeAnchorPivotBedrock(cubeData),
+                    hadExplicitPivot: Array.isArray(cubeData.pivot),
+                };
+                this.callbacks.onCubeTransformStart(boneName, cubeId);
+            }
+        });
+
         this.transformControls.addEventListener("objectChange", () => {
             const obj = this.transformControls.object;
             if (!obj) return;
@@ -173,37 +233,35 @@ export class ViewportEngine {
             if (this.selectionBoxHelper) {
                 this.selectionBoxHelper.update();
             }
-            const fp = `${obj.name}|${cleanNumber(obj.position.x)},${cleanNumber(obj.position.y)},${cleanNumber(obj.position.z)}|${cleanNumber(obj.quaternion.x)},${cleanNumber(obj.quaternion.y)},${cleanNumber(obj.quaternion.z)},${cleanNumber(obj.quaternion.w)}|${cleanNumber(obj.scale.x)},${cleanNumber(obj.scale.y)},${cleanNumber(obj.scale.z)}`;
-            if (fp !== this.lastTransformFingerprint) {
-                this.lastTransformFingerprint = fp;
-                this.callbacks.onTransformChange(obj.name, false);
+            if (this.dragKind === "cube" && this.cubeDragInit) {
+                this.emitCubeGizmoUpdate(obj, false);
+                this.requestRender();
+                return;
+            }
+            if (this.dragKind === "bone" || this.selection?.kind === "bone") {
+                const fp = `${obj.name}|${cleanNumber(obj.position.x)},${cleanNumber(obj.position.y)},${cleanNumber(obj.position.z)}|${cleanNumber(obj.quaternion.x)},${cleanNumber(obj.quaternion.y)},${cleanNumber(obj.quaternion.z)},${cleanNumber(obj.quaternion.w)}|${cleanNumber(obj.scale.x)},${cleanNumber(obj.scale.y)},${cleanNumber(obj.scale.z)}`;
+                if (fp !== this.lastTransformFingerprint) {
+                    this.lastTransformFingerprint = fp;
+                    this.callbacks.onBoneTransformChange(obj.name, false);
+                }
             }
             this.requestRender();
         });
-        this.transformControls.addEventListener("mouseDown", () => {
-            const obj = this.transformControls.object;
-            if (obj) {
-                this.dragStartSnapshot = {
-                    boneName: obj.name,
-                    before: cloneTransformSnapshot(obj),
-                };
-            }
-        });
+
         this.transformControls.addEventListener("mouseUp", () => {
-            if (!this.dragStartSnapshot) return;
-            const obj = this.boneMap.get(this.dragStartSnapshot.boneName);
-            if (obj) {
-                const after = cloneTransformSnapshot(obj);
-                this.undoHistory.push({
-                    boneName: obj.name,
-                    before: this.dragStartSnapshot.before,
-                    after,
-                });
-                this.lastTransformFingerprint = "";
-                this.emitHistory();
-                this.callbacks.onTransformChange(obj.name, true);
+            const obj = this.transformControls.object;
+            if (this.dragKind === "cube" && this.cubeDragInit && obj) {
+                this.emitCubeGizmoUpdate(obj, true);
+                this.cubeDragInit = null;
+                this.dragKind = null;
+                this.requestRender();
+                return;
             }
-            this.dragStartSnapshot = null;
+            if (this.dragKind === "bone" && obj) {
+                this.lastTransformFingerprint = "";
+                this.callbacks.onBoneTransformChange(obj.name, true);
+            }
+            this.dragKind = null;
             this.requestRender();
         });
 
@@ -211,6 +269,77 @@ export class ViewportEngine {
         this.canvas.addEventListener("pointerup", this.onPointerUp);
         this.canvas.addEventListener("pointermove", this.onPointerMove);
         this.canvas.addEventListener("pointerleave", this.onPointerLeave);
+    }
+
+    private emitCubeGizmoUpdate(obj: THREE.Object3D, finalize: boolean): void {
+        if (!this.cubeDragInit) return;
+        const init = this.cubeDragInit;
+        const dxThree = obj.position.x - init.startPos.x;
+        const dyThree = obj.position.y - init.startPos.y;
+        const dzThree = obj.position.z - init.startPos.z;
+        const deltaBedrock: Vec3 = [cleanNumber(-dxThree), cleanNumber(dyThree), cleanNumber(dzThree)];
+
+        let nextOrigin: Vec3 = [
+            cleanNumber(init.origOrigin[0] + deltaBedrock[0]),
+            cleanNumber(init.origOrigin[1] + deltaBedrock[1]),
+            cleanNumber(init.origOrigin[2] + deltaBedrock[2]),
+        ];
+        let nextSize: Vec3 = [...init.origSize];
+        let nextPivot: Vec3 | undefined = init.hadExplicitPivot
+            ? [
+                  cleanNumber(init.origAnchorPivot[0] + deltaBedrock[0]),
+                  cleanNumber(init.origAnchorPivot[1] + deltaBedrock[1]),
+                  cleanNumber(init.origAnchorPivot[2] + deltaBedrock[2]),
+              ]
+            : undefined;
+
+        const sx = obj.scale.x;
+        const sy = obj.scale.y;
+        const sz = obj.scale.z;
+        const hasScale =
+            Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4 || Math.abs(sz - 1) > 1e-4;
+        if (hasScale) {
+            const [px, py, pz] = init.origAnchorPivot;
+            const x0 = px + (init.origOrigin[0] - px) * sx;
+            const x1 = px + (init.origOrigin[0] + init.origSize[0] - px) * sx;
+            const y0 = py + (init.origOrigin[1] - py) * sy;
+            const y1 = py + (init.origOrigin[1] + init.origSize[1] - py) * sy;
+            const z0 = pz + (init.origOrigin[2] - pz) * sz;
+            const z1 = pz + (init.origOrigin[2] + init.origSize[2] - pz) * sz;
+            nextOrigin = [
+                cleanNumber(Math.min(x0, x1) + deltaBedrock[0]),
+                cleanNumber(Math.min(y0, y1) + deltaBedrock[1]),
+                cleanNumber(Math.min(z0, z1) + deltaBedrock[2]),
+            ];
+            nextSize = [
+                cleanNumber(Math.max(0.01, Math.abs(x1 - x0))),
+                cleanNumber(Math.max(0.01, Math.abs(y1 - y0))),
+                cleanNumber(Math.max(0.01, Math.abs(z1 - z0))),
+            ];
+        }
+
+        const rot: Vec3 = [
+            normalizeDegrees(-THREE.MathUtils.radToDeg(obj.rotation.x)),
+            normalizeDegrees(-THREE.MathUtils.radToDeg(obj.rotation.y)),
+            normalizeDegrees(THREE.MathUtils.radToDeg(obj.rotation.z)),
+        ];
+        const hasRot = rot.some((v) => Math.abs(v) > 0.001);
+        if (hasRot && !nextPivot) {
+            nextPivot = [
+                cleanNumber(init.origAnchorPivot[0] + deltaBedrock[0]),
+                cleanNumber(init.origAnchorPivot[1] + deltaBedrock[1]),
+                cleanNumber(init.origAnchorPivot[2] + deltaBedrock[2]),
+            ];
+        }
+        this.callbacks.onCubeTransformChange({
+            boneName: init.boneName,
+            cubeId: init.cubeId,
+            origin: nextOrigin,
+            size: nextSize,
+            pivot: nextPivot,
+            rotation: hasRot ? rot : undefined,
+            finalize,
+        });
     }
 
     private onPointerDown = (event: PointerEvent): void => {
@@ -221,33 +350,37 @@ export class ViewportEngine {
         if (event.button !== 0 || this.transformControls.dragging) return;
         const dx = event.clientX - this.pointerDownPos.x;
         const dy = event.clientY - this.pointerDownPos.y;
-        // cuma pilih bone pas klik pendek, bukan pas selesai orbit kamera
+        // cuma pilih target pas klik pendek, bukan pas selesai orbit kamera
         if (dx * dx + dy * dy > 25) return;
-        const hitBone = this.pickBoneAt(event.clientX, event.clientY);
-        this.selectBone(hitBone);
+        const hit = this.pickTargetAt(event.clientX, event.clientY);
+        this.selectTarget(hit);
     };
 
     private onPointerMove = (event: PointerEvent): void => {
         if (event.buttons !== 0 || this.transformControls.dragging) return;
-        const hitBone = this.pickBoneAt(event.clientX, event.clientY);
-        if (hitBone !== this.hoveredBoneName) {
-            this.hoveredBoneName = hitBone;
+        const hit = this.pickTargetAt(event.clientX, event.clientY);
+        const nextBone = hit?.kind === "bone" ? hit.boneName : null;
+        const nextCube = hit?.kind === "cube" ? hit.cubeId : null;
+        if (nextBone !== this.hoveredBoneName || nextCube !== this.hoveredCubeId) {
+            this.hoveredBoneName = nextBone;
+            this.hoveredCubeId = nextCube;
             this.refreshMaterialHighlights();
-            this.canvas.style.cursor = hitBone ? "pointer" : "default";
+            this.canvas.style.cursor = hit ? "pointer" : "default";
             this.requestRender();
         }
     };
 
     private onPointerLeave = (): void => {
-        if (this.hoveredBoneName !== null) {
+        if (this.hoveredBoneName !== null || this.hoveredCubeId !== null) {
             this.hoveredBoneName = null;
+            this.hoveredCubeId = null;
             this.refreshMaterialHighlights();
             this.canvas.style.cursor = "default";
             this.requestRender();
         }
     };
 
-    private pickBoneAt(clientX: number, clientY: number): string | null {
+    private pickTargetAt(clientX: number, clientY: number): SelectionTarget | null {
         const rect = this.canvas.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return null;
         this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -255,14 +388,23 @@ export class ViewportEngine {
         this.raycaster.setFromCamera(this.pointerNdc, this.activeCamera);
         const hits = this.raycaster.intersectObjects(this.modelContainer.children, true);
         for (const hit of hits) {
-            if (!hit.object.visible) continue;
             let curr: THREE.Object3D | null = hit.object;
+            let hidden = false;
             while (curr && curr !== this.modelContainer) {
-                if (typeof curr.userData?.boneName === "string" && this.boneMap.has(curr.userData.boneName)) {
-                    return curr.userData.boneName;
+                if (!curr.visible) {
+                    hidden = true;
+                    break;
                 }
                 curr = curr.parent;
             }
+            if (hidden) continue;
+            const boneName = hit.object.userData?.boneName as string | undefined;
+            const cubeId = hit.object.userData?.cubeId as string | undefined;
+            if (!boneName || !this.boneMap.has(boneName)) continue;
+            if (this.pickMode === "cube" && cubeId && this.cubeMap.has(cubeId)) {
+                return { kind: "cube", boneName, cubeId };
+            }
+            return { kind: "bone", boneName };
         }
         return null;
     }
@@ -307,21 +449,14 @@ export class ViewportEngine {
     }
 
     private refreshMaterialHighlights(): void {
-        for (const [boneName, mats] of this.boneMaterials.entries()) {
-            const amount =
-                boneName === this.selectedBoneName
-                    ? 0.24
-                    : boneName === this.hoveredBoneName
-                    ? 0.14
-                    : 0.0;
-            for (const mat of mats) {
-                setBedrockMaterialHighlight(mat, amount);
-            }
+        for (const rec of this.cubeMap.values()) {
+            const isSelectedCube = this.selection?.kind === "cube" && this.selection.cubeId === rec.cubeId;
+            const isSelectedBone = this.selection?.kind === "bone" && this.selection.boneName === rec.boneName;
+            const isHovered =
+                rec.cubeId === this.hoveredCubeId || rec.boneName === this.hoveredBoneName;
+            const amount = isSelectedCube ? 0.28 : isSelectedBone ? 0.22 : isHovered ? 0.13 : 0.0;
+            setBedrockMaterialHighlight(rec.material, amount);
         }
-    }
-
-    private emitHistory(): void {
-        this.callbacks.onHistoryChange(this.undoHistory.undoCount, this.undoHistory.redoCount);
     }
 
     private emitAxisProjections(): void {
@@ -409,47 +544,111 @@ export class ViewportEngine {
         textureUrl: string,
         options: {
             preserveCamera?: boolean;
-            preserveSelection?: boolean;
-            preserveUndo?: boolean;
+            selection?: SelectionTarget | null;
+            hiddenBones?: Record<string, boolean>;
+            boneScales?: Record<string, Vec3>;
         } = {}
     ): Promise<void> {
-        const prevSelected = options.preserveSelection ? this.selectedBoneName : null;
-        this.deselectBone(false);
-        disposeObjectTree(this.modelContainer);
+        const reuseTex = Boolean(this.activeTexture && textureUrl === this.activeTextureUrl);
+        this.deselectTarget(false);
+        disposeObjectTree(this.modelContainer, !reuseTex);
         this.modelContainer.clear();
         this.boneMap.clear();
-        this.boneMaterials.clear();
+        this.cubeMap.clear();
         this.boneDataMap.clear();
-        this.initialSnapshots.clear();
         this.hoveredBoneName = null;
-        if (!options.preserveUndo) {
-            this.undoHistory.clear();
-            this.emitHistory();
-        }
+        this.hoveredCubeId = null;
 
         const built = await buildBedrockModel({
             parentGroup: this.modelContainer,
             geo,
             textureUrl,
+            existingTexture: reuseTex ? this.activeTexture : null,
             shadingMode: this.shadingMode,
             isWebGL2: this.renderer.capabilities.isWebGL2,
+            boneScales: options.boneScales,
         });
+        this.activeTexture = built.texture;
+        this.activeTextureUrl = textureUrl;
+        this.texWidth = built.texWidth;
+        this.texHeight = built.texHeight;
         this.boneMap = built.boneMap;
-        this.boneMaterials = built.boneMaterials;
+        this.cubeMap = built.cubeMap;
         this.boneDataMap = built.boneDataMap;
-        for (const [name, group] of this.boneMap.entries()) {
-            this.initialSnapshots.set(name, cloneTransformSnapshot(group));
+
+        if (options.hiddenBones) {
+            for (const [bName, isHidden] of Object.entries(options.hiddenBones)) {
+                const grp = this.boneMap.get(bName);
+                if (grp) grp.visible = !isHidden;
+            }
         }
 
         if (!options.preserveCamera) {
             this.frameModel();
         }
-        if (prevSelected && this.boneMap.has(prevSelected)) {
-            this.selectBone(prevSelected);
+        if (options.selection) {
+            this.selectTarget(options.selection, false);
         } else {
-            this.callbacks.onSelectBone(null);
+            this.callbacks.onSelectTarget(null);
         }
         this.requestRender();
+    }
+
+    public updateSingleCubeInPlace(
+        boneData: BedrockBone,
+        cubeData: BedrockCube,
+        cubeIndex: number
+    ): void {
+        if (!this.activeTexture) return;
+        const cubeId = cubeData._uid || `${boneData.name}_${cubeIndex}`;
+        const boneGroup = this.boneMap.get(boneData.name);
+        const existing = this.cubeMap.get(cubeId);
+        if (!boneGroup) return;
+
+        const wasAttached = existing && this.transformControls.object === existing.group;
+        if (wasAttached) {
+            this.transformControls.detach();
+        }
+        if (existing) {
+            boneGroup.remove(existing.group);
+            disposeObjectTree(existing.group, false);
+            this.cubeMap.delete(cubeId);
+        }
+
+        const nextRec = buildCubeRecord({
+            boneData,
+            cubeData,
+            cubeIndex,
+            texture: this.activeTexture,
+            texWidth: this.texWidth,
+            texHeight: this.texHeight,
+            shadingMode: this.shadingMode,
+            isWebGL2: this.renderer.capabilities.isWebGL2,
+        });
+        this.cubeMap.set(cubeId, nextRec);
+        boneGroup.add(nextRec.group);
+        this.boneDataMap.set(boneData.name, boneData);
+
+        if (this.selection?.kind === "cube" && this.selection.cubeId === cubeId) {
+            if (this.tool !== "select") {
+                this.transformControls.attach(nextRec.group);
+            }
+            this.rebuildSelectionBox(nextRec.group);
+        } else if (this.selection?.kind === "bone" && this.selection.boneName === boneData.name) {
+            this.rebuildSelectionBox(boneGroup);
+        }
+        this.refreshMaterialHighlights();
+        this.requestRender();
+    }
+
+    private rebuildSelectionBox(target: THREE.Object3D): void {
+        if (this.selectionBoxHelper) {
+            this.scene.remove(this.selectionBoxHelper);
+            this.selectionBoxHelper.dispose();
+            this.selectionBoxHelper = null;
+        }
+        this.selectionBoxHelper = new THREE.BoxHelper(target, 0x4c8bf5);
+        this.scene.add(this.selectionBoxHelper);
     }
 
     public frameModel(): void {
@@ -556,18 +755,33 @@ export class ViewportEngine {
         this.requestRender();
     }
 
+    public setPickMode(mode: PickMode): void {
+        this.pickMode = mode;
+    }
+
     public setTool(tool: TransformTool): void {
         this.tool = tool;
         if (tool === "select") {
             this.transformControls.detach();
         } else {
             this.transformControls.setMode(tool);
-            if (this.selectedBoneName) {
-                const group = this.boneMap.get(this.selectedBoneName);
-                if (group) this.transformControls.attach(group);
-            }
+            this.attachGizmoToSelection();
         }
         this.requestRender();
+    }
+
+    private attachGizmoToSelection(): void {
+        if (!this.selection || this.tool === "select") {
+            this.transformControls.detach();
+            return;
+        }
+        if (this.selection.kind === "bone") {
+            const grp = this.boneMap.get(this.selection.boneName);
+            if (grp) this.transformControls.attach(grp);
+        } else {
+            const rec = this.cubeMap.get(this.selection.cubeId);
+            if (rec) this.transformControls.attach(rec.group);
+        }
     }
 
     public setSpace(space: TransformSpace): void {
@@ -589,50 +803,51 @@ export class ViewportEngine {
 
     public setShadingMode(mode: ShadingMode): void {
         this.shadingMode = mode;
-        for (const mats of this.boneMaterials.values()) {
-            for (const mat of mats) {
-                updateBedrockMaterialMode(mat, mode);
-            }
+        for (const rec of this.cubeMap.values()) {
+            updateBedrockMaterialMode(rec.material, mode);
         }
         this.requestRender();
     }
 
-    public selectBone(boneName: string | null): void {
-        if (!boneName || !this.boneMap.has(boneName)) {
-            this.deselectBone(true);
+    public selectTarget(target: SelectionTarget | null, notify = true): void {
+        if (!target) {
+            this.deselectTarget(notify);
             return;
         }
-        const target = this.boneMap.get(boneName)!;
-        this.selectedBoneName = boneName;
-        if (this.tool !== "select") {
-            this.transformControls.attach(target);
+        if (target.kind === "bone") {
+            const group = this.boneMap.get(target.boneName);
+            if (!group) {
+                this.deselectTarget(notify);
+                return;
+            }
+            this.selection = target;
+            this.attachGizmoToSelection();
+            this.rebuildSelectionBox(group);
         } else {
-            this.transformControls.detach();
+            const rec = this.cubeMap.get(target.cubeId);
+            if (!rec) {
+                this.deselectTarget(notify);
+                return;
+            }
+            this.selection = { kind: "cube", boneName: rec.boneName, cubeId: rec.cubeId };
+            this.attachGizmoToSelection();
+            this.rebuildSelectionBox(rec.group);
         }
-        if (this.selectionBoxHelper) {
-            this.scene.remove(this.selectionBoxHelper);
-            this.selectionBoxHelper.dispose();
-            this.selectionBoxHelper = null;
-        }
-        this.selectionBoxHelper = new THREE.BoxHelper(target, 0x4c8bf5);
-        this.scene.add(this.selectionBoxHelper);
         this.refreshMaterialHighlights();
-        this.callbacks.onSelectBone(boneName);
+        if (notify) this.callbacks.onSelectTarget(this.selection);
         this.requestRender();
     }
 
-    public deselectBone(notify = true): void {
+    public deselectTarget(notify = true): void {
         this.transformControls.detach();
-        this.selectedBoneName = null;
+        this.selection = null;
         if (this.selectionBoxHelper) {
             this.scene.remove(this.selectionBoxHelper);
             this.selectionBoxHelper.dispose();
             this.selectionBoxHelper = null;
         }
         this.refreshMaterialHighlights();
-        if (notify) {
-            this.callbacks.onSelectBone(null);
-        }
+        if (notify) this.callbacks.onSelectTarget(null);
         this.requestRender();
     }
 
@@ -645,6 +860,20 @@ export class ViewportEngine {
 
     public getBoneMap(): Map<string, THREE.Group> {
         return this.boneMap;
+    }
+
+    public getBoneScales(): Record<string, Vec3> {
+        const scales: Record<string, Vec3> = {};
+        for (const [name, grp] of this.boneMap.entries()) {
+            if (
+                Math.abs(grp.scale.x - 1) > 1e-4 ||
+                Math.abs(grp.scale.y - 1) > 1e-4 ||
+                Math.abs(grp.scale.z - 1) > 1e-4
+            ) {
+                scales[name] = [cleanNumber(grp.scale.x), cleanNumber(grp.scale.y), cleanNumber(grp.scale.z)];
+            }
+        }
+        return scales;
     }
 
     public getBoneTransformValues(boneName: string): BoneTransformValues | null {
@@ -670,24 +899,18 @@ export class ViewportEngine {
             bedrockPivot: [...(data.pivot || [0, 0, 0])],
             cubeCount: Array.isArray(data.cubes) ? data.cubes.length : 0,
             parent: data.parent ?? null,
+            mirror: Boolean(data.mirror),
         };
-    }
-
-    public beginNumericEdit(boneName: string): TransformSnapshot | null {
-        const group = this.boneMap.get(boneName);
-        return group ? cloneTransformSnapshot(group) : null;
     }
 
     public setBoneNumericProperty(
         boneName: string,
         prop: "position" | "rotationDeg" | "scale",
         axis: 0 | 1 | 2,
-        value: number,
-        recordBefore?: TransformSnapshot | null
+        value: number
     ): void {
         const group = this.boneMap.get(boneName);
         if (!group || !Number.isFinite(value)) return;
-        const before = recordBefore ?? cloneTransformSnapshot(group);
         if (prop === "position") {
             const arr: Vec3 = [group.position.x, group.position.y, group.position.z];
             arr[axis] = value;
@@ -713,63 +936,28 @@ export class ViewportEngine {
         if (this.selectionBoxHelper) {
             this.selectionBoxHelper.update();
         }
-        if (recordBefore === undefined) {
-            this.undoHistory.push({ boneName, before, after: cloneTransformSnapshot(group) });
-            this.emitHistory();
-            this.callbacks.onTransformChange(boneName, true);
-        } else {
-            this.callbacks.onTransformChange(boneName, false);
+        this.requestRender();
+    }
+
+    public resetBoneTransform(boneName: string): boolean {
+        const group = this.boneMap.get(boneName);
+        if (!group) return false;
+        const initPos = group.userData.initialPosition as THREE.Vector3 | undefined;
+        const initRot = group.userData.initialRotation as THREE.Euler | undefined;
+        if (initPos) {
+            group.position.copy(initPos);
         }
-        this.requestRender();
-    }
-
-    public commitNumericEdit(boneName: string, before: TransformSnapshot | null): void {
-        if (!before) return;
-        const group = this.boneMap.get(boneName);
-        if (!group) return;
-        this.undoHistory.push({ boneName, before, after: cloneTransformSnapshot(group) });
-        this.emitHistory();
-        this.callbacks.onTransformChange(boneName, true);
-        this.requestRender();
-    }
-
-    public resetBoneTransform(boneName: string): void {
-        const group = this.boneMap.get(boneName);
-        const initial = this.initialSnapshots.get(boneName);
-        if (!group || !initial) return;
-        const before = cloneTransformSnapshot(group);
-        group.position.copy(initial.position);
-        group.quaternion.copy(initial.quaternion);
-        group.scale.copy(initial.scale);
-        this.undoHistory.push({ boneName, before, after: cloneTransformSnapshot(group) });
-        this.emitHistory();
+        if (initRot) {
+            group.rotation.copy(initRot);
+        } else {
+            group.rotation.set(0, 0, 0);
+        }
+        group.scale.set(1, 1, 1);
         if (this.selectionBoxHelper) {
             this.selectionBoxHelper.update();
         }
-        this.callbacks.onTransformChange(boneName, true);
         this.requestRender();
-    }
-
-    public undo(): string | null {
-        const bone = this.undoHistory.undo(this.boneMap);
-        if (bone) {
-            this.emitHistory();
-            if (this.selectionBoxHelper) this.selectionBoxHelper.update();
-            this.callbacks.onTransformChange(bone, true);
-            this.requestRender();
-        }
-        return bone;
-    }
-
-    public redo(): string | null {
-        const bone = this.undoHistory.redo(this.boneMap);
-        if (bone) {
-            this.emitHistory();
-            if (this.selectionBoxHelper) this.selectionBoxHelper.update();
-            this.callbacks.onTransformChange(bone, true);
-            this.requestRender();
-        }
-        return bone;
+        return true;
     }
 
     public serializeBoneTransform(boneName: string): SerializedBoneTransform | null {
@@ -840,16 +1028,18 @@ export class ViewportEngine {
         const origClearAlpha = this.renderer.getClearAlpha();
         const origHelperVis = this.transformHelper.visible;
         const origBoxVis = this.selectionBoxHelper?.visible ?? false;
-        const prevSelected = this.selectedBoneName;
-        const prevHover = this.hoveredBoneName;
+        const prevSelection = this.selection;
+        const prevHoverBone = this.hoveredBoneName;
+        const prevHoverCube = this.hoveredCubeId;
         try {
             this.gridMinor.visible = false;
             this.gridMajor.visible = false;
             this.transformHelper.visible = false;
             if (this.selectionBoxHelper) this.selectionBoxHelper.visible = false;
             // bersihin highlight seleksi pas ngambil screenshot biar warna model murni
-            this.selectedBoneName = null;
+            this.selection = null;
             this.hoveredBoneName = null;
+            this.hoveredCubeId = null;
             this.refreshMaterialHighlights();
 
             this.scene.background = null;
@@ -879,9 +1069,8 @@ export class ViewportEngine {
             }
             const cropW = right - left + 1;
             const cropH = bottom - top + 1;
-            if (cropW <= 0 || cropH <= 0) {
-                return false;
-            }
+            if (cropW <= 0 || cropH <= 0) return false;
+
             const tempCanvas = document.createElement("canvas");
             tempCanvas.width = width;
             tempCanvas.height = height;
@@ -907,8 +1096,9 @@ export class ViewportEngine {
             this.gridMajor.visible = this.gridVisible;
             this.transformHelper.visible = origHelperVis;
             if (this.selectionBoxHelper) this.selectionBoxHelper.visible = origBoxVis;
-            this.selectedBoneName = prevSelected;
-            this.hoveredBoneName = prevHover;
+            this.selection = prevSelection;
+            this.hoveredBoneName = prevHoverBone;
+            this.hoveredCubeId = prevHoverCube;
             this.refreshMaterialHighlights();
             this.scene.background = origBg;
             this.renderer.setClearColor(origClearCol, origClearAlpha);
@@ -927,8 +1117,9 @@ export class ViewportEngine {
         this.canvas.removeEventListener("pointerup", this.onPointerUp);
         this.canvas.removeEventListener("pointermove", this.onPointerMove);
         this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
-        this.deselectBone(false);
-        disposeObjectTree(this.modelContainer);
+        this.deselectTarget(false);
+        disposeObjectTree(this.modelContainer, true);
+        this.activeTexture = null;
         this.gridMinor.geometry.dispose();
         (this.gridMinor.material as THREE.Material).dispose();
         this.gridMajor.geometry.dispose();

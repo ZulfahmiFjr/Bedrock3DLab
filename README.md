@@ -18,10 +18,11 @@ High-performance browser-based Minecraft Bedrock 3D model workbench, bone editor
 
 ## Key Features
 
-- **Docked Pro-Tool Workbench** — Resizable Outliner, clean 3D viewport with vertical Tool Rail, contextual Inspector with scrubbable `X/Y/Z` inputs, Command Palette (`Ctrl+K`), and drag-and-drop `.json`/`.png` loading.
-- **Custom Minecraft GLSL Renderer (Render-on-Demand)** — Authentic 6-way directional Minecraft lighting, WebGL2 `centroid` UV anti-bleed, instant shading modes (`Shaded`, `Flat`, `Clay`, `UV`, `Wire`), Perspective/Orthographic toggle, and 0% idle GPU loop.
-- **Interactive Axis Gizmo & Bone Transforms** — Click `+X/-X/+Y/-Y/+Z/-Z` to smoothly snap camera angles or drag to orbit; transform bones with `V` (Select), `W` (Move), `E` (Rotate), `R` (Scale), `Q` (Local/World), `S` (Snap), `G` (Grid), `F` (Frame), `Ctrl+Z` / `Ctrl+Y` (Undo/Redo).
-- **Edited Bedrock JSON Export (with Scale Baking) & Transparent Renders** — Export updated pivots, cube origins, rotations, and optional baked bone scales back into Bedrock `.json`, or capture clean auto-cropped PNG renders.
+- **Docked Pro-Tool Workbench & Mobile Ergonomics** — Resizable desktop Outliner, vertical Tool Rail, contextual Inspector with scrubbable `X/Y/Z` inputs, Command Palette (`Ctrl+K`), drag-and-drop `.bbmodel`/`.json`/`.png` loading, and a dedicated mobile bottom thumb dock + expandable bottom sheet that keeps the 3D viewport unobstructed.
+- **Full Cube & Bone Modeling (Blockbench-Grade)** — Add, rename, duplicate (`Ctrl+D`), delete (`Del`), and Flip-X (`Shift+X`) cubes & bones; switch 3D picking between Cubes (`C`) and Bones (`B`); edit Cube `Origin`, `Size`, `Pivot` (+ `Center`), `Rotation`, `Inflate`, `Mirror`, and Box / Per-Face UV (`U/V/W/H/Rot`); reparent bones & move cubes via Outliner drag-and-drop or touch-friendly parent selectors; unified document Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
+- **Blockbench `.bbmodel` Importer** — Direct import for `.bbmodel` v3/v4/v5 projects (flat `groups` and nested `outliner`), automatic coordinate/UV conversion to Bedrock geometry, and embedded PNG texture extraction.
+- **Custom Minecraft GLSL Renderer (Render-on-Demand)** — Authentic 6-way directional Minecraft lighting, WebGL2 `centroid` UV anti-bleed, instant shading modes (`Shaded`, `Flat`, `Clay`, `UV`, `Wire`), Perspective/Orthographic toggle, interactive SVG axis gizmo, and 0% idle GPU loop.
+- **Edited Bedrock JSON Export (with Scale Baking) & Transparent Renders** — Clean Bedrock `.json` export with automatic editor-metadata stripping and optional bone scale baking, plus auto-cropped transparent PNG renders.
 - **Zero-Config 2-Way Live Skin Relay (`Bedrock3DLabBridge`)** — Run `/b3dlab link` on your Altay/PMMP server and open the pairing URL to inspect online players' skins in 3D, edit bones/textures across multiple devices in real time, and apply or revert directly on the server.
 
 ---

@@ -82,4 +82,14 @@
         background: var(--bg-hover);
         color: var(--text);
     }
+
+    @media (max-width: 860px) {
+        .toast-stack {
+            top: 44px;
+            bottom: auto;
+            left: 8px;
+            right: 8px;
+            max-width: none;
+        }
+    }
 </style>

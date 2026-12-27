@@ -2,7 +2,9 @@
     import Box from "@lucide/svelte/icons/box";
     import Camera from "@lucide/svelte/icons/camera";
     import Download from "@lucide/svelte/icons/download";
+    import FilePlus from "@lucide/svelte/icons/file-plus";
     import FolderOpen from "@lucide/svelte/icons/folder-open";
+    import Image from "@lucide/svelte/icons/image";
     import PanelLeft from "@lucide/svelte/icons/panel-left";
     import PanelRight from "@lucide/svelte/icons/panel-right";
     import Radio from "@lucide/svelte/icons/radio";
@@ -10,7 +12,7 @@
     import type { ShadingMode } from "../lib/types/workbench";
     import { workbench } from "../lib/state/workbench.svelte";
 
-    let jsonInputEl = $state<HTMLInputElement | null>(null);
+    let modelInputEl = $state<HTMLInputElement | null>(null);
     let pngInputEl = $state<HTMLInputElement | null>(null);
 
     const SHADING_ITEMS: { mode: ShadingMode; label: string }[] = [
@@ -21,10 +23,10 @@
         { mode: "wireframe", label: "Wire" },
     ];
 
-    function onJsonSelected(event: Event) {
+    function onModelSelected(event: Event) {
         const input = event.currentTarget as HTMLInputElement;
         const file = input.files?.[0];
-        if (file) void workbench.loadLocalJsonFile(file);
+        if (file) void workbench.loadLocalModelFile(file);
         input.value = "";
     }
 
@@ -34,19 +36,14 @@
         if (file) void workbench.loadLocalTextureFile(file);
         input.value = "";
     }
-
-    function openRelayTab() {
-        workbench.rightTab = "relay";
-        workbench.rightPanelOpen = true;
-    }
 </script>
 
 <header class="topbar">
     <div class="topbar-left">
         <button
             type="button"
-            class={["wb-btn wb-btn-ghost icon-only", { "is-active": workbench.leftPanelOpen }]}
-            onclick={() => (workbench.leftPanelOpen = !workbench.leftPanelOpen)}
+            class={["wb-btn wb-btn-ghost icon-only desktop-only", { "is-active": workbench.leftPanelOpen }]}
+            onclick={() => workbench.toggleLeftPanel()}
             title="Toggle Outliner"
         >
             <PanelLeft size={14} />
@@ -59,23 +56,51 @@
             <span class="doc-name mono" title={workbench.loadedJsonName}>{workbench.loadedJsonName}</span>
         </div>
 
-        <div class="divider"></div>
+        <div class="divider desktop-only"></div>
 
-        <button type="button" class="wb-btn wb-btn-ghost" onclick={() => jsonInputEl?.click()} title="Buka file geometry .json">
-            <FolderOpen size={13} />
-            <span>Open JSON</span>
+        <button
+            type="button"
+            class="wb-btn wb-btn-ghost compact-btn"
+            onclick={() => void workbench.newBlankModel()}
+            title="Buat proyek model baru kosong"
+        >
+            <FilePlus size={13} />
+            <span class="hide-sm">New</span>
         </button>
-        <button type="button" class="wb-btn wb-btn-ghost" onclick={() => pngInputEl?.click()} title="Ganti tekstur .png">
-            <span>Texture</span>
+
+        <button
+            type="button"
+            class="wb-btn wb-btn-ghost compact-btn"
+            onclick={() => modelInputEl?.click()}
+            title="Buka file .json Bedrock atau .bbmodel Blockbench"
+        >
+            <FolderOpen size={13} />
+            <span class="hide-sm">Open</span>
+        </button>
+
+        <button
+            type="button"
+            class="wb-btn wb-btn-ghost compact-btn"
+            onclick={() => pngInputEl?.click()}
+            title="Ganti tekstur .png"
+        >
+            <Image size={13} />
+            <span class="hide-sm">Texture</span>
         </button>
 
         <div class="samples-group">
-            <button type="button" class="sample-link" onclick={() => workbench.loadSample("player")}>Player</button>
-            <button type="button" class="sample-link" onclick={() => workbench.loadSample("boat")}>Boat</button>
-            <button type="button" class="sample-link" onclick={() => workbench.loadSample("sniffer")}>Sniffer</button>
+            <button type="button" class="sample-link" onclick={() => void workbench.loadSample("player")}>Player</button>
+            <button type="button" class="sample-link" onclick={() => void workbench.loadSample("boat")}>Boat</button>
+            <button type="button" class="sample-link" onclick={() => void workbench.loadSample("sniffer")}>Sniffer</button>
         </div>
 
-        <input bind:this={jsonInputEl} type="file" accept=".json" class="sr-file" onchange={onJsonSelected} />
+        <input
+            bind:this={modelInputEl}
+            type="file"
+            accept=".json,.bbmodel"
+            class="sr-file"
+            onchange={onModelSelected}
+        />
         <input bind:this={pngInputEl} type="file" accept=".png" class="sr-file" onchange={onPngSelected} />
     </div>
 
@@ -100,16 +125,26 @@
             onclick={() => (workbench.commandPaletteOpen = true)}
             title="Command Palette (Ctrl+K)"
         >
-            <Search size={12} />
-            <kbd class="mono">Ctrl K</kbd>
+            <Search size={13} />
+            <kbd class="mono hide-sm">Ctrl K</kbd>
         </button>
 
-        <button type="button" class="wb-btn" onclick={() => workbench.takeScreenshot()} title="Screenshot transparan PNG">
+        <button
+            type="button"
+            class="wb-btn compact-btn"
+            onclick={() => workbench.takeScreenshot()}
+            title="Screenshot transparan PNG"
+        >
             <Camera size={13} />
             <span class="hide-sm">Render</span>
         </button>
 
-        <button type="button" class="wb-btn wb-btn-primary" onclick={() => workbench.exportJson()} title="Export Bedrock geometry JSON">
+        <button
+            type="button"
+            class="wb-btn wb-btn-primary compact-btn"
+            onclick={() => workbench.exportJson()}
+            title="Export Bedrock geometry JSON"
+        >
             <Download size={13} />
             <span class="hide-sm">Export</span>
         </button>
@@ -117,13 +152,13 @@
         <button
             type="button"
             class={[
-                "relay-indicator",
+                "relay-indicator desktop-only",
                 {
                     "is-online": workbench.canRelayControl,
                     "is-connecting": workbench.relayState === "connecting",
                 },
             ]}
-            onclick={openRelayTab}
+            onclick={() => workbench.toggleRightPanel("relay")}
             title="Live Skin Relay"
         >
             <Radio size={12} />
@@ -133,8 +168,8 @@
 
         <button
             type="button"
-            class={["wb-btn wb-btn-ghost icon-only", { "is-active": workbench.rightPanelOpen }]}
-            onclick={() => (workbench.rightPanelOpen = !workbench.rightPanelOpen)}
+            class={["wb-btn wb-btn-ghost icon-only desktop-only", { "is-active": workbench.rightPanelOpen }]}
+            onclick={() => workbench.toggleRightPanel()}
             title="Toggle Inspector / Relay"
         >
             <PanelRight size={14} />
@@ -144,6 +179,8 @@
 
 <style>
     .topbar {
+        width: 100%;
+        max-width: 100%;
         height: 38px;
         background: var(--bg-bar);
         border-bottom: 1px solid var(--border);
@@ -151,8 +188,9 @@
         align-items: center;
         justify-content: space-between;
         padding: 0 8px;
-        gap: 8px;
+        gap: 6px;
         z-index: 20;
+        overflow: hidden;
     }
 
     .topbar-left,
@@ -164,11 +202,15 @@
         min-width: 0;
     }
 
+    .topbar-right {
+        flex-shrink: 0;
+    }
+
     .brand {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 0 6px;
+        gap: 5px;
+        padding: 0 4px;
         min-width: 0;
     }
 
@@ -183,6 +225,8 @@
         letter-spacing: -0.01em;
         color: var(--text);
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     .brand-sep {
@@ -203,6 +247,7 @@
         height: 16px;
         background: var(--border);
         margin: 0 4px;
+        flex-shrink: 0;
     }
 
     .samples-group {
@@ -288,6 +333,7 @@
         font-size: 11px;
         font-weight: 500;
         cursor: pointer;
+        flex-shrink: 0;
     }
 
     .relay-indicator:hover {
@@ -319,7 +365,7 @@
         display: none;
     }
 
-    @media (max-width: 1080px) {
+    @media (max-width: 1140px) {
         .samples-group,
         .doc-name,
         .brand-sep {
@@ -327,10 +373,31 @@
         }
     }
 
-    @media (max-width: 780px) {
+    @media (max-width: 860px) {
+        .topbar {
+            padding: 0 6px;
+            gap: 4px;
+        }
+
         .topbar-center,
-        .cmd-trigger,
+        .desktop-only,
         .hide-sm {
+            display: none;
+        }
+
+        .compact-btn,
+        .cmd-trigger {
+            width: 28px;
+            padding: 0;
+        }
+
+        .brand {
+            padding: 0 2px;
+        }
+    }
+
+    @media (max-width: 390px) {
+        .brand-name {
             display: none;
         }
     }

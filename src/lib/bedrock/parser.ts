@@ -1,11 +1,50 @@
 import type {
     BedrockBone,
+    BedrockCube,
     BedrockGeometry,
     BedrockGeometryDocument,
     BoneTreeNode,
+    CubeTreeNode,
     Vec3,
 } from "../types/bedrock";
 import type { ModelStats } from "../types/workbench";
+
+let cubeUidCounter = 0;
+
+export function generateCubeUid(): string {
+    cubeUidCounter += 1;
+    return `c_${Date.now().toString(36)}_${cubeUidCounter}`;
+}
+
+export function ensureCubeIds(doc: BedrockGeometryDocument): BedrockGeometryDocument {
+    for (const geo of doc["minecraft:geometry"] || []) {
+        for (const bone of geo.bones || []) {
+            if (!Array.isArray(bone.cubes)) continue;
+            bone.cubes.forEach((cube, idx) => {
+                if (!cube._uid) {
+                    cube._uid = generateCubeUid();
+                }
+                if (!cube._name) {
+                    cube._name = `${bone.name}_cube_${idx + 1}`;
+                }
+            });
+        }
+    }
+    return doc;
+}
+
+export function stripEditorMetadata(doc: BedrockGeometryDocument): BedrockGeometryDocument {
+    for (const geo of doc["minecraft:geometry"] || []) {
+        for (const bone of geo.bones || []) {
+            if (!Array.isArray(bone.cubes)) continue;
+            for (const cube of bone.cubes) {
+                delete cube._uid;
+                delete cube._name;
+            }
+        }
+    }
+    return doc;
+}
 
 function toVec3(value: unknown, fallback: Vec3 = [0, 0, 0]): Vec3 {
     if (!Array.isArray(value) || value.length < 3) return [...fallback];
@@ -22,7 +61,7 @@ export function normalizeBedrockGeometryJson(parsed: unknown): BedrockGeometryDo
     }
     const obj = parsed as Record<string, unknown>;
     if (Array.isArray(obj["minecraft:geometry"]) && obj["minecraft:geometry"].length > 0) {
-        return obj as unknown as BedrockGeometryDocument;
+        return ensureCubeIds(obj as unknown as BedrockGeometryDocument);
     }
     // konversi format legacy 1_8 atau 1_10 yg key root-nya langsung geometry
     const converted: BedrockGeometry[] = [];
@@ -47,12 +86,61 @@ export function normalizeBedrockGeometryJson(parsed: unknown): BedrockGeometryDo
         });
     }
     if (converted.length > 0) {
-        return {
+        return ensureCubeIds({
             format_version: "1.12.0",
             "minecraft:geometry": converted,
-        };
+        });
     }
     return null;
+}
+
+export function createBlankBedrockProject(): {
+    doc: BedrockGeometryDocument;
+    textureDataUrl: string;
+} {
+    // bikin tekstur checker 64x64 polos buat proyek model baru dari nol
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+        for (let y = 0; y < 64; y += 4) {
+            for (let x = 0; x < 64; x += 4) {
+                ctx.fillStyle = ((x + y) / 4) % 2 === 0 ? "#8e96a6" : "#707887";
+                ctx.fillRect(x, y, 4, 4);
+            }
+        }
+    }
+    const cube: BedrockCube = {
+        _uid: generateCubeUid(),
+        _name: "cube_1",
+        origin: [-4, 0, -4],
+        size: [8, 8, 8],
+        uv: [0, 0],
+    };
+    const doc: BedrockGeometryDocument = {
+        format_version: "1.12.0",
+        "minecraft:geometry": [
+            {
+                description: {
+                    identifier: "geometry.custom_model",
+                    texture_width: 64,
+                    texture_height: 64,
+                    visible_bounds_width: 2,
+                    visible_bounds_height: 2,
+                    visible_bounds_offset: [0, 1, 0],
+                },
+                bones: [
+                    {
+                        name: "bb_main",
+                        pivot: [0, 0, 0],
+                        cubes: [cube],
+                    },
+                ],
+            },
+        ],
+    };
+    return { doc, textureDataUrl: canvas.toDataURL("image/png") };
 }
 
 export function getGeometryIdentifier(geo: BedrockGeometry | null | undefined, index = 0): string {
@@ -66,13 +154,22 @@ export function getGeometryIdentifier(geo: BedrockGeometry | null | undefined, i
 export function buildBoneTree(bones: BedrockBone[]): BoneTreeNode[] {
     const map = new Map<string, BoneTreeNode>();
     for (const bone of bones) {
+        const cubes: CubeTreeNode[] = (bone.cubes || []).map((cube, idx) => ({
+            uid: cube._uid || `${bone.name}_${idx}`,
+            name: cube._name || `cube_${idx + 1}`,
+            boneName: bone.name,
+            index: idx,
+            size: toVec3(cube.size, [1, 1, 1]),
+            origin: toVec3(cube.origin, [0, 0, 0]),
+        }));
         map.set(bone.name, {
             name: bone.name,
             parent: bone.parent ?? null,
             depth: 0,
-            cubeCount: Array.isArray(bone.cubes) ? bone.cubes.length : 0,
-            hasChildren: false,
+            cubeCount: cubes.length,
+            hasChildren: cubes.length > 0,
             pivot: toVec3(bone.pivot, [0, 0, 0]),
+            cubes,
             children: [],
         });
     }

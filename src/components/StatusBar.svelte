@@ -11,6 +11,8 @@
 
 <footer class="statusbar mono">
     <div class="sb-left">
+        <span>Pick: <strong>{workbench.pickMode === "cube" ? "Cube" : "Bone"}</strong></span>
+        <span class="sep">|</span>
         <span>Tool: <strong>{TOOL_LABELS[workbench.tool]}</strong></span>
         <span class="sep">|</span>
         <span>Space: <strong>{workbench.space === "local" ? "Local" : "World"}</strong></span>
@@ -70,7 +72,7 @@
         color: var(--ok);
     }
 
-    @media (max-width: 780px) {
+    @media (max-width: 860px) {
         .hide-sm {
             display: none;
         }

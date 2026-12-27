@@ -1,8 +1,13 @@
 import type {
+    BedrockBone,
     BedrockGeometry,
     BedrockGeometryDocument,
     BoneTransformValues,
     BoneTreeNode,
+    CubeTransformValues,
+    FaceDirection,
+    SelectionTarget,
+    Vec3,
 } from "../types/bedrock";
 import type {
     ActiveRelaySkinContext,
@@ -15,6 +20,7 @@ import type {
     AxisSnapTarget,
     CameraProjection,
     ModelStats,
+    PickMode,
     RightTab,
     ShadingMode,
     ToastItem,
@@ -22,13 +28,39 @@ import type {
     TransformTool,
 } from "../types/workbench";
 import {
+    convertBbmodelToBedrockDocument,
+    isBbmodelDocument,
+} from "../bedrock/bbmodel";
+import {
     buildEditedGeometryData,
+    cleanNumber,
+    deepClone,
     downloadJsonFile,
     makeSafeFileName,
 } from "../bedrock/exporter";
 import {
+    addBoneToGeometry,
+    addCubeToGeometry,
+    centerCubePivot,
+    convertCubeUvMode,
+    deleteBoneSubtree,
+    deleteCubeFromGeometry,
+    duplicateBoneSubtree,
+    duplicateCubeInGeometry,
+    ensurePerFaceEntry,
+    findBone,
+    findCube,
+    flipBoneAcrossX,
+    flipCubeAcrossX,
+    moveCubeToBone,
+    renameBoneInGeometry,
+    reparentBoneInGeometry,
+} from "../bedrock/modeling";
+import {
     buildBoneTree,
     computeModelStats,
+    createBlankBedrockProject,
+    ensureCubeIds,
     findGeometryIndexForSkinResponse,
     getGeometryIdentifier,
     normalizeBedrockGeometryJson,
@@ -43,8 +75,9 @@ import {
     skinDataBase64ToPngDataUrl,
     textureDataUrlToRawSkinBase64,
 } from "../bedrock/skin";
-import type { TransformSnapshot } from "../engine/undo";
-import type { ViewportEngine } from "../engine/viewport";
+import { getCubeAnchorPivotBedrock } from "../engine/builder";
+import { type DocumentSnapshot, UndoHistory } from "../engine/undo";
+import type { CubeGizmoDelta, ViewportEngine } from "../engine/viewport";
 import {
     getDefaultRelayUrl,
     getRelayPlayerKey,
@@ -53,7 +86,7 @@ import {
 } from "../relay/client";
 
 class WorkbenchStore {
-    // state dokumen & model aktif
+    // state dokumen sama model aktif
     public modelData = $state<BedrockGeometryDocument | null>(null);
     public textureDataUrl = $state<string | null>(null);
     public loadedJsonName = $state("model.json");
@@ -61,14 +94,17 @@ class WorkbenchStore {
     public activeGeometryIndex = $state<number | null>(null);
     public activeGeometryIdentifier = $state("geometry");
     public boneTree = $state<BoneTreeNode[]>([]);
+    public allBoneNames = $state<string[]>([]);
     public hiddenBones = $state<Record<string, boolean>>({});
-    public selectedBoneName = $state<string | null>(null);
+    public selection = $state<SelectionTarget | null>(null);
     public selectedBoneTransform = $state<BoneTransformValues | null>(null);
+    public selectedCubeTransform = $state<CubeTransformValues | null>(null);
     public modelStats = $state<ModelStats | null>(null);
     public bakeScaleOnExport = $state(true);
     public isLoadingModel = $state(false);
 
-    // state viewport & alat transformasi
+    // state viewport sama alat transformasi
+    public pickMode = $state<PickMode>("cube");
     public tool = $state<TransformTool>("translate");
     public space = $state<TransformSpace>("local");
     public shadingMode = $state<ShadingMode>("minecraft");
@@ -82,14 +118,15 @@ class WorkbenchStore {
     // state layout docked workbench
     public leftPanelOpen = $state(true);
     public rightPanelOpen = $state(true);
-    public leftWidth = $state(244);
-    public rightWidth = $state(284);
+    public mobileSheetExpanded = $state(false);
+    public leftWidth = $state(252);
+    public rightWidth = $state(292);
     public rightTab = $state<RightTab>("inspector");
     public commandPaletteOpen = $state(false);
     public outlinerQuery = $state("");
     public toasts = $state<ToastItem[]>([]);
 
-    // state Live Skin Relay
+    // state live skin relay
     public relayUrl = $state(getDefaultRelayUrl());
     public relayServerId = $state("");
     public relayPairCode = $state("");
@@ -102,9 +139,15 @@ class WorkbenchStore {
     public activeRelaySkin = $state<ActiveRelaySkinContext | null>(null);
     public relayLiveSyncEnabled = $state(true);
 
-    // state turunan (fine-grained Svelte 5 derived)
+    // state turunan (Svelte 5 derived)
     public geometries = $derived<BedrockGeometry[]>(
         this.modelData?.["minecraft:geometry"] ?? []
+    );
+    public selectedBoneName = $derived<string | null>(
+        this.selection ? this.selection.boneName : null
+    );
+    public selectedCubeId = $derived<string | null>(
+        this.selection?.kind === "cube" ? this.selection.cubeId : null
     );
     public canRelayControl = $derived(
         this.relayState === "connected" && this.relayPluginOnline
@@ -120,6 +163,8 @@ class WorkbenchStore {
     );
 
     private engine: ViewportEngine | null = null;
+    private undoHistory = new UndoHistory();
+    private activeGizmoBeforeSnapshot: DocumentSnapshot | null = null;
     private relayClient: RelayClient;
     private toastSeq = 0;
     private isApplyingRemoteSync = false;
@@ -213,6 +258,46 @@ class WorkbenchStore {
         });
     }
 
+    // === NAVIGASI PANEL RESPONSIF (DESKTOP & MOBILE) ===
+
+    public isCompactViewport(): boolean {
+        return typeof window !== "undefined" && window.innerWidth <= 860;
+    }
+
+    public toggleLeftPanel(): void {
+        const next = !this.leftPanelOpen;
+        this.leftPanelOpen = next;
+        // di layar hp cuma boleh satu drawer kebuka biar ga nutupin tombol tutup
+        if (next && this.isCompactViewport()) {
+            this.rightPanelOpen = false;
+        }
+    }
+
+    public toggleRightPanel(tab?: RightTab): void {
+        if (tab && this.rightPanelOpen && this.rightTab !== tab) {
+            this.rightTab = tab;
+            return;
+        }
+        if (tab) this.rightTab = tab;
+        const next = !this.rightPanelOpen;
+        this.rightPanelOpen = next;
+        if (next && this.isCompactViewport()) {
+            this.leftPanelOpen = false;
+        }
+    }
+
+    public closeMobileDrawers(): void {
+        if (this.isCompactViewport()) {
+            this.leftPanelOpen = false;
+            this.rightPanelOpen = false;
+            this.mobileSheetExpanded = false;
+        }
+    }
+
+    public toggleMobileSheetExpand(): void {
+        this.mobileSheetExpanded = !this.mobileSheetExpanded;
+    }
+
     public pushToast(kind: ToastItem["kind"], message: string): void {
         this.toastSeq += 1;
         const id = this.toastSeq;
@@ -228,6 +313,7 @@ class WorkbenchStore {
 
     public attachViewport(engine: ViewportEngine): void {
         this.engine = engine;
+        this.engine.setPickMode(this.pickMode);
         this.engine.setTool(this.tool);
         this.engine.setSpace(this.space);
         this.engine.setShadingMode(this.shadingMode);
@@ -258,6 +344,7 @@ class WorkbenchStore {
         if (serverParam || codeParam) {
             this.rightTab = "relay";
             this.rightPanelOpen = true;
+            if (this.isCompactViewport()) this.leftPanelOpen = false;
             if (serverParam && codeParam) {
                 this.connectRelay();
             }
@@ -270,33 +357,221 @@ class WorkbenchStore {
         await this.loadSample(requestedSample || "player", true);
     }
 
-    public handleViewportSelectBone(boneName: string | null): void {
-        this.selectedBoneName = boneName;
-        this.refreshSelectedBoneValues();
+    // === HELPER DOKUMEN & UNDO ===
+
+    private getActiveGeometry(): BedrockGeometry | null {
+        if (!this.modelData || this.activeGeometryIndex === null) return null;
+        return this.modelData["minecraft:geometry"][this.activeGeometryIndex] ?? null;
     }
 
-    public handleViewportTransformChange(boneName: string, immediate: boolean): void {
-        if (boneName === this.selectedBoneName) {
-            this.refreshSelectedBoneValues();
+    private syncHistoryCounts(): void {
+        this.undoCount = this.undoHistory.undoCount;
+        this.redoCount = this.undoHistory.redoCount;
+    }
+
+    private syncBoneTransformsIntoDocument(): void {
+        // sinkronkan posisi sama rotasi bone ThreeJS ke dokumen aktif biar perubahan struktural ga ngereset edit bone
+        if (!this.engine || !this.modelData || this.activeGeometryIndex === null) return;
+        const built = buildEditedGeometryData(
+            this.modelData,
+            this.activeGeometryIndex,
+            this.activeGeometryIdentifier,
+            this.engine.getBoneMap(),
+            { bakeScale: false }
+        );
+        if (!built.exportedData) return;
+        const prevGeo = this.getActiveGeometry();
+        const nextGeo = built.exportedData["minecraft:geometry"][this.activeGeometryIndex];
+        if (!prevGeo || !nextGeo) return;
+        // pertahanin _uid sama _name cube pas nyalin pivot sama origin terbaru
+        const prevBoneMap = new Map<string, BedrockBone>(prevGeo.bones.map((b) => [b.name, b]));
+        for (const nb of nextGeo.bones) {
+            const pb = prevBoneMap.get(nb.name);
+            if (!pb || !Array.isArray(nb.cubes) || !Array.isArray(pb.cubes)) continue;
+            nb.cubes.forEach((nc, idx) => {
+                const pc = pb.cubes?.[idx];
+                if (pc) {
+                    nc._uid = pc._uid;
+                    nc._name = pc._name;
+                }
+            });
         }
+        this.modelData = ensureCubeIds(built.exportedData);
+    }
+
+    public captureSnapshot(): DocumentSnapshot | null {
+        if (!this.modelData || this.activeGeometryIndex === null) return null;
+        return {
+            doc: deepClone(this.modelData),
+            activeGeometryIndex: this.activeGeometryIndex,
+            selection: this.selection ? deepClone(this.selection) : null,
+            boneScales: this.engine ? this.engine.getBoneScales() : {},
+        };
+    }
+
+    public commitSnapshot(label: string, before: DocumentSnapshot | null): void {
+        if (!before) return;
+        const after = this.captureSnapshot();
+        if (!after) return;
+        this.undoHistory.push(label, before, after);
+        this.syncHistoryCounts();
+    }
+
+    private refreshTreeAndInspector(): void {
+        const geo = this.getActiveGeometry();
+        if (!geo) {
+            this.boneTree = [];
+            this.allBoneNames = [];
+            this.modelStats = null;
+            this.selectedBoneTransform = null;
+            this.selectedCubeTransform = null;
+            return;
+        }
+        this.boneTree = buildBoneTree(geo.bones || []);
+        this.allBoneNames = (geo.bones || []).map((b) => b.name);
+        this.modelStats = computeModelStats(geo, this.modelData?.format_version || "1.12.0");
+        this.refreshSelectedValues();
+    }
+
+    public refreshSelectedValues(): void {
+        const geo = this.getActiveGeometry();
+        if (!this.selection || !geo) {
+            this.selectedBoneTransform = null;
+            this.selectedCubeTransform = null;
+            return;
+        }
+        if (this.selection.kind === "bone") {
+            this.selectedCubeTransform = null;
+            this.selectedBoneTransform = this.engine
+                ? this.engine.getBoneTransformValues(this.selection.boneName)
+                : null;
+            return;
+        }
+        this.selectedBoneTransform = null;
+        const found = findCube(geo, this.selection.boneName, this.selection.cubeId);
+        if (!found) {
+            this.selectedCubeTransform = null;
+            return;
+        }
+        const c = found.cube;
+        const isBox = Array.isArray(c.uv) || !c.uv;
+        this.selectedCubeTransform = {
+            uid: c._uid || this.selection.cubeId,
+            name: c._name || `cube_${found.index + 1}`,
+            boneName: found.bone.name,
+            origin: [...c.origin],
+            size: [...c.size],
+            pivot: getCubeAnchorPivotBedrock(c),
+            rotation: Array.isArray(c.rotation) ? [...c.rotation] : [0, 0, 0],
+            inflate: c.inflate ?? 0,
+            mirror: Boolean(c.mirror),
+            uvMode: isBox ? "box" : "per-face",
+            boxUv: Array.isArray(c.uv) ? [c.uv[0], c.uv[1]] : [0, 0],
+            perFaceUv: !isBox && c.uv && !Array.isArray(c.uv) ? deepClone(c.uv) : {},
+        };
+    }
+
+    private async rebuildViewportFromDocument(options: {
+        preserveCamera?: boolean;
+        selection?: SelectionTarget | null;
+        boneScales?: Record<string, Vec3>;
+    } = {}): Promise<void> {
+        if (!this.engine || !this.modelData || !this.textureDataUrl || this.activeGeometryIndex === null) return;
+        const geo = this.modelData["minecraft:geometry"][this.activeGeometryIndex];
+        if (!geo) return;
+        const boneScales = options.boneScales ?? this.engine.getBoneScales();
+        const nextSelection = options.selection !== undefined ? options.selection : this.selection;
+        this.activeGeometryIdentifier = getGeometryIdentifier(geo, this.activeGeometryIndex);
+        await this.engine.loadModel(geo, this.textureDataUrl, {
+            preserveCamera: options.preserveCamera !== false,
+            selection: nextSelection,
+            hiddenBones: this.hiddenBones,
+            boneScales,
+        });
+        this.selection = nextSelection;
+        this.refreshTreeAndInspector();
+    }
+
+    // === CALLBACK DARI VIEWPORT 3D ===
+
+    public handleViewportSelectTarget(target: SelectionTarget | null): void {
+        this.selection = target;
+        this.refreshSelectedValues();
+    }
+
+    public handleViewportBoneTransformStart(): void {
+        this.activeGizmoBeforeSnapshot = this.captureSnapshot();
+    }
+
+    public handleViewportBoneTransformChange(boneName: string, immediate: boolean): void {
+        if (immediate) {
+            this.syncBoneTransformsIntoDocument();
+            this.commitSnapshot(`Transform bone ${boneName}`, this.activeGizmoBeforeSnapshot);
+            this.activeGizmoBeforeSnapshot = null;
+        }
+        this.refreshSelectedValues();
         this.scheduleLiveSync({ changedBoneName: boneName, immediate });
     }
 
-    public handleViewportHistoryChange(undoCount: number, redoCount: number): void {
-        this.undoCount = undoCount;
-        this.redoCount = redoCount;
+    public handleViewportCubeTransformStart(): void {
+        this.syncBoneTransformsIntoDocument();
+        this.activeGizmoBeforeSnapshot = this.captureSnapshot();
+    }
+
+    public handleViewportCubeTransformChange(delta: CubeGizmoDelta): void {
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        const found = findCube(geo, delta.boneName, delta.cubeId);
+        if (!found) return;
+        found.cube.origin = [...delta.origin];
+        found.cube.size = [...delta.size];
+        if (delta.pivot) {
+            found.cube.pivot = [...delta.pivot];
+        } else {
+            delete found.cube.pivot;
+        }
+        if (delta.rotation) {
+            found.cube.rotation = [...delta.rotation];
+        } else {
+            delete found.cube.rotation;
+        }
+        if (delta.finalize && this.engine) {
+            // bake ulang mesh cube tunggal biar skala gizmo balik ke 1 sama UV tetep akurat
+            this.engine.updateSingleCubeInPlace(found.bone, found.cube, found.index);
+            this.commitSnapshot(`Edit cube ${found.cube._name || "cube"}`, this.activeGizmoBeforeSnapshot);
+            this.activeGizmoBeforeSnapshot = null;
+            this.refreshTreeAndInspector();
+            this.scheduleLiveSync({ changedBoneName: delta.boneName, immediate: true });
+        } else {
+            this.refreshSelectedValues();
+        }
     }
 
     public handleCameraProjections(axes: AxisProjection[]): void {
         this.axisProjections = axes;
     }
 
-    public refreshSelectedBoneValues(): void {
-        if (!this.engine || !this.selectedBoneName) {
-            this.selectedBoneTransform = null;
-            return;
-        }
-        this.selectedBoneTransform = this.engine.getBoneTransformValues(this.selectedBoneName);
+    // === FILE, SAMPLE, & BBMODEL IMPORT ===
+
+    public async newBlankModel(): Promise<void> {
+        const { doc, textureDataUrl } = createBlankBedrockProject();
+        this.activeRelaySkin = null;
+        this.selectedRelayPlayerKey = "";
+        this.modelData = doc;
+        this.textureDataUrl = textureDataUrl;
+        this.loadedJsonName = "custom_model.geo.json";
+        this.loadedTextureName = "checker_64x64.png";
+        this.hiddenBones = {};
+        this.undoHistory.clear();
+        this.syncHistoryCounts();
+        this.activeGeometryIndex = 0;
+        const firstCubeId = doc["minecraft:geometry"][0].bones[0]?.cubes?.[0]?._uid;
+        await this.rebuildViewportFromDocument({
+            preserveCamera: false,
+            selection: firstCubeId ? { kind: "cube", boneName: "bb_main", cubeId: firstCubeId } : { kind: "bone", boneName: "bb_main" },
+            boneScales: {},
+        });
+        this.pushToast("info", "Proyek kosong baru siap diedit");
     }
 
     public async loadSample(key: SampleModelDefinition["key"], silent = false): Promise<void> {
@@ -315,7 +590,15 @@ class WorkbenchStore {
             this.textureDataUrl = sample.texture;
             this.loadedJsonName = `${key}.json`;
             this.loadedTextureName = `${key}.png`;
-            await this.renderGeometryIndex(0, { preserveCamera: false });
+            this.hiddenBones = {};
+            this.undoHistory.clear();
+            this.syncHistoryCounts();
+            this.activeGeometryIndex = 0;
+            await this.rebuildViewportFromDocument({
+                preserveCamera: false,
+                selection: null,
+                boneScales: {},
+            });
             if (!silent) {
                 this.pushToast("info", `Model ${sample.displayName} dimuat`);
             }
@@ -327,36 +610,65 @@ class WorkbenchStore {
         }
     }
 
-    public async loadLocalJsonFile(file: File): Promise<void> {
+    public async loadLocalModelFile(file: File): Promise<void> {
         try {
             const text = await file.text();
             const parsed = JSON.parse(text);
-            const normalized = normalizeBedrockGeometryJson(parsed);
-            if (!normalized) {
-                this.pushToast("error", "File JSON tidak memiliki data geometry Bedrock yang valid");
-                return;
-            }
-            this.modelData = normalized;
-            this.loadedJsonName = file.name;
-            if (this.textureDataUrl) {
-                await this.renderGeometryIndex(0, {
+            if (isBbmodelDocument(parsed) || file.name.toLowerCase().endsWith(".bbmodel")) {
+                const imported = convertBbmodelToBedrockDocument(parsed);
+                const doc = ensureCubeIds(imported.document);
+                this.modelData = doc;
+                this.loadedJsonName = file.name;
+                this.hiddenBones = {};
+                this.undoHistory.clear();
+                this.syncHistoryCounts();
+                if (imported.embeddedTextureUrl) {
+                    this.textureDataUrl = imported.embeddedTextureUrl;
+                    this.loadedTextureName = imported.embeddedTextureName || "embedded.png";
+                } else if (!this.textureDataUrl) {
+                    this.textureDataUrl = createBlankBedrockProject().textureDataUrl;
+                    this.loadedTextureName = "checker_64x64.png";
+                }
+                this.activeGeometryIndex = 0;
+                await this.rebuildViewportFromDocument({
                     preserveCamera: Boolean(this.activeRelaySkin),
+                    selection: null,
+                    boneScales: {},
                 });
                 this.relayTextureDirty = true;
                 if (this.canLiveSyncToRelay()) {
                     this.scheduleLiveSync({ immediate: true, fullSync: true });
                 }
-                this.pushToast("success", `Geometry ${file.name} dimuat`);
-            } else {
-                this.activeGeometryIndex = 0;
-                this.activeGeometryIdentifier = getGeometryIdentifier(
-                    normalized["minecraft:geometry"][0],
-                    0
-                );
-                this.pushToast("info", `JSON siap (${file.name}), pilih tekstur PNG untuk render`);
+                this.pushToast("success", `Import Blockbench ${file.name} berhasil`);
+                return;
             }
+            const normalized = normalizeBedrockGeometryJson(parsed);
+            if (!normalized) {
+                this.pushToast("error", "File tidak memiliki data geometry Bedrock atau .bbmodel yang valid");
+                return;
+            }
+            this.modelData = normalized;
+            this.loadedJsonName = file.name;
+            this.hiddenBones = {};
+            this.undoHistory.clear();
+            this.syncHistoryCounts();
+            if (!this.textureDataUrl) {
+                this.textureDataUrl = createBlankBedrockProject().textureDataUrl;
+                this.loadedTextureName = "checker_64x64.png";
+            }
+            this.activeGeometryIndex = 0;
+            await this.rebuildViewportFromDocument({
+                preserveCamera: Boolean(this.activeRelaySkin),
+                selection: null,
+                boneScales: {},
+            });
+            this.relayTextureDirty = true;
+            if (this.canLiveSyncToRelay()) {
+                this.scheduleLiveSync({ immediate: true, fullSync: true });
+            }
+            this.pushToast("success", `Geometry ${file.name} dimuat`);
         } catch {
-            this.pushToast("error", `File ${file.name} bukan JSON yang valid`);
+            this.pushToast("error", `File ${file.name} gagal diparsing`);
         }
     }
 
@@ -371,24 +683,18 @@ class WorkbenchStore {
             this.textureDataUrl = dataUrl;
             this.loadedTextureName = file.name;
             this.relayTextureDirty = true;
-            const idx = this.activeGeometryIndex ?? 0;
-            if (this.modelData && this.modelData["minecraft:geometry"][idx]) {
-                const savedBones = this.engine?.serializeAllBoneTransforms() ?? [];
-                await this.renderGeometryIndex(idx, {
+            if (this.modelData && this.activeGeometryIndex !== null) {
+                this.syncBoneTransformsIntoDocument();
+                await this.rebuildViewportFromDocument({
                     preserveCamera: true,
-                    preserveSelection: true,
-                    preserveUndo: true,
+                    selection: this.selection,
                 });
-                if (savedBones.length > 0 && this.engine) {
-                    this.engine.applyBoneTransforms(savedBones, false);
-                    this.refreshSelectedBoneValues();
-                }
                 if (this.canLiveSyncToRelay()) {
                     this.scheduleLiveSync({ immediate: true, fullSync: true });
                 }
                 this.pushToast("success", `Tekstur ${file.name} diperbarui`);
             } else {
-                this.pushToast("info", `Tekstur ${file.name} siap, pilih file JSON geometry`);
+                this.pushToast("info", `Tekstur ${file.name} siap`);
             }
         } catch (err) {
             const msg = err instanceof Error ? err.message : "gagal memuat tekstur";
@@ -398,21 +704,27 @@ class WorkbenchStore {
 
     public async handleDroppedFiles(fileList: FileList | File[]): Promise<void> {
         const files = Array.from(fileList);
-        const jsonFile = files.find((f) => f.name.toLowerCase().endsWith(".json"));
+        const modelFile = files.find(
+            (f) => f.name.toLowerCase().endsWith(".bbmodel") || f.name.toLowerCase().endsWith(".json")
+        );
         const pngFile = files.find((f) => f.name.toLowerCase().endsWith(".png"));
-        if (!jsonFile && !pngFile) {
-            this.pushToast("warning", "Drop file .json geometry atau .png tekstur");
+        if (!modelFile && !pngFile) {
+            this.pushToast("warning", "Drop file .bbmodel, .json geometry, atau .png tekstur");
             return;
         }
+        if (modelFile) await this.loadLocalModelFile(modelFile);
         if (pngFile) await this.loadLocalTextureFile(pngFile);
-        if (jsonFile) await this.loadLocalJsonFile(jsonFile);
     }
 
     public async selectGeometry(index: number): Promise<void> {
         if (!this.modelData || !this.textureDataUrl) return;
         if (!this.modelData["minecraft:geometry"][index]) return;
-        await this.renderGeometryIndex(index, {
+        this.activeGeometryIndex = index;
+        this.hiddenBones = {};
+        await this.rebuildViewportFromDocument({
             preserveCamera: Boolean(this.activeRelaySkin),
+            selection: null,
+            boneScales: {},
         });
         this.relayTextureDirty = true;
         if (this.canLiveSyncToRelay()) {
@@ -420,28 +732,18 @@ class WorkbenchStore {
         }
     }
 
-    private async renderGeometryIndex(
-        index: number,
-        options: {
-            preserveCamera?: boolean;
-            preserveSelection?: boolean;
-            preserveUndo?: boolean;
-        } = {}
-    ): Promise<void> {
-        if (!this.engine || !this.modelData || !this.textureDataUrl) return;
-        const geo = this.modelData["minecraft:geometry"][index];
-        if (!geo) return;
-        this.activeGeometryIndex = index;
-        this.activeGeometryIdentifier = getGeometryIdentifier(geo, index);
-        this.boneTree = buildBoneTree(geo.bones || []);
-        this.hiddenBones = {};
-        this.modelStats = computeModelStats(geo, this.modelData.format_version || "1.12.0");
-        await this.engine.loadModel(geo, this.textureDataUrl, options);
-        this.refreshSelectedBoneValues();
+    // === MODELING CRUD: BONE & CUBE ===
+
+    public selectTarget(target: SelectionTarget | null): void {
+        this.engine?.selectTarget(target);
     }
 
     public selectBone(boneName: string | null): void {
-        this.engine?.selectBone(boneName);
+        this.engine?.selectTarget(boneName ? { kind: "bone", boneName } : null);
+    }
+
+    public selectCube(boneName: string, cubeId: string): void {
+        this.engine?.selectTarget({ kind: "cube", boneName, cubeId });
     }
 
     public toggleBoneVisibility(boneName: string): void {
@@ -450,33 +752,437 @@ class WorkbenchStore {
         this.engine?.setBoneVisible(boneName, !nextHidden);
     }
 
-    public beginNumericEdit(): TransformSnapshot | null {
-        if (!this.engine || !this.selectedBoneName) return null;
-        return this.engine.beginNumericEdit(this.selectedBoneName);
+    public async addBone(parentOverride?: string | null): Promise<void> {
+        if (!this.modelData) {
+            await this.newBlankModel();
+        }
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        const parentName =
+            parentOverride !== undefined
+                ? parentOverride
+                : this.selection
+                ? this.selection.boneName
+                : null;
+        const created = addBoneToGeometry(geo, parentName, "bone");
+        const nextSel: SelectionTarget = { kind: "bone", boneName: created.name };
+        await this.rebuildViewportFromDocument({ preserveCamera: true, selection: nextSel });
+        this.commitSnapshot(`Add bone ${created.name}`, before);
+        this.scheduleLiveSync({ changedBoneName: created.name, immediate: true });
+        this.pushToast("success", `Bone '${created.name}' ditambahkan`);
+    }
+
+    public async addCube(boneOverride?: string | null): Promise<void> {
+        if (!this.modelData) {
+            await this.newBlankModel();
+            return;
+        }
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        const targetBone =
+            boneOverride !== undefined
+                ? boneOverride
+                : this.selection
+                ? this.selection.boneName
+                : geo.bones[0]?.name ?? null;
+        const { boneName, cube } = addCubeToGeometry(geo, targetBone);
+        const nextSel: SelectionTarget = { kind: "cube", boneName, cubeId: cube._uid! };
+        await this.rebuildViewportFromDocument({ preserveCamera: true, selection: nextSel });
+        this.commitSnapshot(`Add cube ${cube._name}`, before);
+        this.scheduleLiveSync({ changedBoneName: boneName, immediate: true });
+        this.pushToast("success", `Cube baru ditambahkan ke '${boneName}'`);
+    }
+
+    public async duplicateSelected(): Promise<void> {
+        if (!this.selection) {
+            this.pushToast("warning", "Pilih bone atau cube terlebih dahulu untuk diduplikasi");
+            return;
+        }
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        if (this.selection.kind === "cube") {
+            const res = duplicateCubeInGeometry(geo, this.selection.boneName, this.selection.cubeId);
+            if (!res) return;
+            const nextSel: SelectionTarget = {
+                kind: "cube",
+                boneName: res.boneName,
+                cubeId: res.cube._uid!,
+            };
+            await this.rebuildViewportFromDocument({ preserveCamera: true, selection: nextSel });
+            this.commitSnapshot(`Duplicate cube ${res.cube._name}`, before);
+            this.scheduleLiveSync({ changedBoneName: res.boneName, immediate: true });
+            this.pushToast("success", `Cube diduplikasi`);
+        } else {
+            const res = duplicateBoneSubtree(geo, this.selection.boneName);
+            if (!res) return;
+            const nextSel: SelectionTarget = { kind: "bone", boneName: res.name };
+            await this.rebuildViewportFromDocument({ preserveCamera: true, selection: nextSel });
+            this.commitSnapshot(`Duplicate bone ${res.name}`, before);
+            this.scheduleLiveSync({ changedBoneName: res.name, immediate: true });
+            this.pushToast("success", `Bone '${res.name}' diduplikasi`);
+        }
+    }
+
+    public async deleteSelected(): Promise<void> {
+        if (!this.selection) return;
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        if (this.selection.kind === "cube") {
+            const bName = this.selection.boneName;
+            const ok = deleteCubeFromGeometry(geo, bName, this.selection.cubeId);
+            if (!ok) return;
+            await this.rebuildViewportFromDocument({
+                preserveCamera: true,
+                selection: { kind: "bone", boneName: bName },
+            });
+            this.commitSnapshot("Delete cube", before);
+            this.scheduleLiveSync({ changedBoneName: bName, immediate: true });
+            this.pushToast("info", "Cube dihapus");
+        } else {
+            const bName = this.selection.boneName;
+            const removed = deleteBoneSubtree(geo, bName);
+            if (removed <= 0) return;
+            await this.rebuildViewportFromDocument({ preserveCamera: true, selection: null });
+            this.commitSnapshot(`Delete bone ${bName}`, before);
+            this.scheduleLiveSync({ immediate: true });
+            this.pushToast("info", `Bone '${bName}' dihapus (${removed} node)`);
+        }
+    }
+
+    public async flipSelectedX(): Promise<void> {
+        if (!this.selection) return;
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        if (this.selection.kind === "cube") {
+            if (!flipCubeAcrossX(geo, this.selection.boneName, this.selection.cubeId)) return;
+            const found = findCube(geo, this.selection.boneName, this.selection.cubeId);
+            if (found && this.engine) {
+                this.engine.updateSingleCubeInPlace(found.bone, found.cube, found.index);
+            }
+            this.commitSnapshot("Flip cube X", before);
+            this.refreshTreeAndInspector();
+            this.scheduleLiveSync({ changedBoneName: this.selection.boneName, immediate: true });
+            this.pushToast("info", "Cube dicerminkan di sumbu X");
+        } else {
+            const bName = this.selection.boneName;
+            if (!flipBoneAcrossX(geo, bName)) return;
+            await this.rebuildViewportFromDocument({ preserveCamera: true, selection: this.selection });
+            this.commitSnapshot(`Flip bone ${bName} X`, before);
+            this.scheduleLiveSync({ changedBoneName: bName, immediate: true });
+            this.pushToast("info", `Bone '${bName}' dicerminkan di sumbu X`);
+        }
+    }
+
+    public async renameBone(oldName: string, nextName: string): Promise<boolean> {
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        if (!geo) return false;
+        const res = renameBoneInGeometry(geo, oldName, nextName);
+        if (!res.ok || !res.newName) {
+            this.pushToast("error", res.error || "Gagal rename bone");
+            return false;
+        }
+        if (res.newName === oldName) return true;
+        if (this.hiddenBones[oldName]) {
+            const nextHidden = { ...this.hiddenBones };
+            nextHidden[res.newName] = true;
+            delete nextHidden[oldName];
+            this.hiddenBones = nextHidden;
+        }
+        const nextSel: SelectionTarget | null =
+            this.selection?.boneName === oldName
+                ? this.selection.kind === "cube"
+                    ? { kind: "cube", boneName: res.newName, cubeId: this.selection.cubeId }
+                    : { kind: "bone", boneName: res.newName }
+                : this.selection;
+        await this.rebuildViewportFromDocument({ preserveCamera: true, selection: nextSel });
+        this.commitSnapshot(`Rename bone ${oldName} -> ${res.newName}`, before);
+        this.scheduleLiveSync({ immediate: true });
+        this.pushToast("success", `Bone diubah jadi '${res.newName}'`);
+        return true;
+    }
+
+    public async reparentBone(boneName: string, newParentName: string | null): Promise<void> {
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        const res = reparentBoneInGeometry(geo, boneName, newParentName);
+        if (!res.ok) {
+            this.pushToast("warning", res.error || "Gagal memindahkan bone");
+            return;
+        }
+        await this.rebuildViewportFromDocument({
+            preserveCamera: true,
+            selection: { kind: "bone", boneName },
+        });
+        this.commitSnapshot(`Reparent bone ${boneName}`, before);
+        this.scheduleLiveSync({ immediate: true });
+        this.pushToast(
+            "info",
+            newParentName
+                ? `'${boneName}' dipindahkan ke bawah '${newParentName}'`
+                : `'${boneName}' dijadikan root bone`
+        );
+    }
+
+    public async moveCube(fromBoneName: string, cubeId: string, toBoneName: string): Promise<void> {
+        if (fromBoneName === toBoneName) return;
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        const res = moveCubeToBone(geo, fromBoneName, cubeId, toBoneName);
+        if (!res.ok) {
+            this.pushToast("warning", res.error || "Gagal memindahkan cube");
+            return;
+        }
+        await this.rebuildViewportFromDocument({
+            preserveCamera: true,
+            selection: { kind: "cube", boneName: toBoneName, cubeId },
+        });
+        this.commitSnapshot(`Move cube to ${toBoneName}`, before);
+        this.scheduleLiveSync({ immediate: true });
+        this.pushToast("info", `Cube dipindahkan ke bone '${toBoneName}'`);
+    }
+
+    // === EDIT NUMERIK BONE & CUBE ===
+
+    public beginNumericEdit(): DocumentSnapshot | null {
+        this.syncBoneTransformsIntoDocument();
+        return this.captureSnapshot();
     }
 
     public updateBoneNumeric(
         prop: "position" | "rotationDeg" | "scale",
         axis: 0 | 1 | 2,
-        value: number,
-        before?: TransformSnapshot | null
+        value: number
     ): void {
         if (!this.engine || !this.selectedBoneName) return;
-        this.engine.setBoneNumericProperty(this.selectedBoneName, prop, axis, value, before);
-        this.refreshSelectedBoneValues();
+        this.engine.setBoneNumericProperty(this.selectedBoneName, prop, axis, value);
+        this.refreshSelectedValues();
+        this.scheduleLiveSync({ changedBoneName: this.selectedBoneName, immediate: false });
     }
 
-    public commitNumericEdit(before: TransformSnapshot | null): void {
-        if (!this.engine || !this.selectedBoneName) return;
-        this.engine.commitNumericEdit(this.selectedBoneName, before);
-        this.refreshSelectedBoneValues();
+    public commitBoneNumeric(before: DocumentSnapshot | null): void {
+        if (!this.selectedBoneName) return;
+        this.syncBoneTransformsIntoDocument();
+        this.commitSnapshot(`Edit bone ${this.selectedBoneName}`, before);
+        this.refreshSelectedValues();
+        this.scheduleLiveSync({ changedBoneName: this.selectedBoneName, immediate: true });
+    }
+
+    public async updateBonePivot(axis: 0 | 1 | 2, value: number, finalize = false, before?: DocumentSnapshot | null): Promise<void> {
+        const geo = this.getActiveGeometry();
+        if (!geo || !this.selectedBoneName) return;
+        const bone = findBone(geo, this.selectedBoneName);
+        if (!bone) return;
+        if (!Array.isArray(bone.pivot)) bone.pivot = [0, 0, 0];
+        bone.pivot[axis] = cleanNumber(value);
+        await this.rebuildViewportFromDocument({ preserveCamera: true, selection: this.selection });
+        if (finalize && before) {
+            this.commitSnapshot(`Edit pivot ${bone.name}`, before);
+            this.scheduleLiveSync({ changedBoneName: bone.name, immediate: true });
+        }
+    }
+
+    public commitBonePivot(before: DocumentSnapshot | null): void {
+        if (!this.selectedBoneName || !before) return;
+        this.commitSnapshot(`Edit pivot ${this.selectedBoneName}`, before);
+        this.scheduleLiveSync({ changedBoneName: this.selectedBoneName, immediate: true });
     }
 
     public resetSelectedBone(): void {
         if (!this.engine || !this.selectedBoneName) return;
-        this.engine.resetBoneTransform(this.selectedBoneName);
-        this.refreshSelectedBoneValues();
-        this.pushToast("info", `Transform bone ${this.selectedBoneName} di-reset`);
+        const before = this.beginNumericEdit();
+        if (!this.engine.resetBoneTransform(this.selectedBoneName)) return;
+        this.syncBoneTransformsIntoDocument();
+        this.commitSnapshot(`Reset bone ${this.selectedBoneName}`, before);
+        this.refreshSelectedValues();
+        this.scheduleLiveSync({ changedBoneName: this.selectedBoneName, immediate: true });
+        this.pushToast("info", `Transform bone '${this.selectedBoneName}' direset`);
+    }
+
+    public renameSelectedCube(nextName: string): void {
+        if (this.selection?.kind !== "cube") return;
+        const clean = nextName.trim();
+        if (!clean) return;
+        const before = this.beginNumericEdit();
+        this.updateCubeField(
+            (cube) => {
+                cube._name = clean;
+            },
+            true,
+            before,
+            `Rename cube ${clean}`
+        );
+    }
+
+    public commitCubeNumeric(before: DocumentSnapshot | null, label = "Edit cube"): void {
+        if (this.selection?.kind !== "cube" || !before) return;
+        this.commitSnapshot(label, before);
+        this.scheduleLiveSync({ changedBoneName: this.selection.boneName, immediate: true });
+    }
+
+    public async setBoneMirror(mirror: boolean): Promise<void> {
+        if (!this.selectedBoneName) return;
+        this.syncBoneTransformsIntoDocument();
+        const before = this.captureSnapshot();
+        const geo = this.getActiveGeometry();
+        const bone = geo ? findBone(geo, this.selectedBoneName) : null;
+        if (!bone) return;
+        if (mirror) bone.mirror = true;
+        else delete bone.mirror;
+        await this.rebuildViewportFromDocument({ preserveCamera: true, selection: this.selection });
+        this.commitSnapshot(`Toggle mirror ${bone.name}`, before);
+        this.scheduleLiveSync({ changedBoneName: bone.name, immediate: true });
+    }
+
+    public async bakeSelectedBoneScale(): Promise<void> {
+        if (!this.engine || !this.modelData || this.activeGeometryIndex === null || !this.selectedBoneName) return;
+        const before = this.captureSnapshot();
+        const built = buildEditedGeometryData(
+            this.modelData,
+            this.activeGeometryIndex,
+            this.activeGeometryIdentifier,
+            this.engine.getBoneMap(),
+            { bakeScale: true }
+        );
+        if (!built.exportedData) return;
+        this.modelData = ensureCubeIds(built.exportedData);
+        await this.rebuildViewportFromDocument({
+            preserveCamera: true,
+            selection: { kind: "bone", boneName: this.selectedBoneName },
+            boneScales: {},
+        });
+        this.commitSnapshot(`Bake scale ${this.selectedBoneName}`, before);
+        this.scheduleLiveSync({ immediate: true });
+        this.pushToast("success", "Scale bone berhasil di-bake ke ukuran cube");
+    }
+
+    public updateCubeField(
+        mutate: (cube: NonNullable<ReturnType<typeof findCube>>["cube"]) => void,
+        finalize = false,
+        before?: DocumentSnapshot | null,
+        label = "Edit cube"
+    ): void {
+        if (this.selection?.kind !== "cube") return;
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        const found = findCube(geo, this.selection.boneName, this.selection.cubeId);
+        if (!found) return;
+        mutate(found.cube);
+        if (this.engine) {
+            this.engine.updateSingleCubeInPlace(found.bone, found.cube, found.index);
+        }
+        this.refreshTreeAndInspector();
+        if (finalize && before) {
+            this.commitSnapshot(label, before);
+            this.scheduleLiveSync({ changedBoneName: found.bone.name, immediate: true });
+        }
+    }
+
+    public centerSelectedCubePivot(): void {
+        if (this.selection?.kind !== "cube") return;
+        const before = this.beginNumericEdit();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        if (!centerCubePivot(geo, this.selection.boneName, this.selection.cubeId)) return;
+        const found = findCube(geo, this.selection.boneName, this.selection.cubeId);
+        if (found && this.engine) {
+            this.engine.updateSingleCubeInPlace(found.bone, found.cube, found.index);
+        }
+        this.commitSnapshot("Center cube pivot", before);
+        this.refreshTreeAndInspector();
+        this.pushToast("info", "Pivot cube dipusatkan");
+    }
+
+    public setSelectedCubeUvMode(nextMode: "box" | "per-face"): void {
+        if (this.selection?.kind !== "cube") return;
+        const before = this.beginNumericEdit();
+        const geo = this.getActiveGeometry();
+        if (!geo) return;
+        if (!convertCubeUvMode(geo, this.selection.boneName, this.selection.cubeId, nextMode)) return;
+        const found = findCube(geo, this.selection.boneName, this.selection.cubeId);
+        if (found && this.engine) {
+            this.engine.updateSingleCubeInPlace(found.bone, found.cube, found.index);
+        }
+        this.commitSnapshot(`Convert UV to ${nextMode}`, before);
+        this.refreshTreeAndInspector();
+        this.scheduleLiveSync({ changedBoneName: this.selection.boneName, immediate: true });
+    }
+
+    public updateCubeFaceUv(
+        face: FaceDirection,
+        field: "u" | "v" | "w" | "h" | "rot",
+        value: number,
+        finalize = false,
+        before?: DocumentSnapshot | null
+    ): void {
+        this.updateCubeField(
+            (cube) => {
+                const entry = ensurePerFaceEntry(cube, face);
+                if (field === "u") entry.uv[0] = cleanNumber(value);
+                else if (field === "v") entry.uv[1] = cleanNumber(value);
+                else if (field === "w") entry.uv_size[0] = cleanNumber(value);
+                else if (field === "h") entry.uv_size[1] = cleanNumber(value);
+                else if (cube.uv && !Array.isArray(cube.uv) && cube.uv[face]) {
+                    const snapped = ((((Math.round(value / 90) * 90) % 360) + 360) % 360);
+                    cube.uv[face]!.uv_rotation = snapped;
+                }
+            },
+            finalize,
+            before,
+            `Edit UV ${face}`
+        );
+    }
+
+    // === UNDO / REDO ===
+
+    public async undo(): Promise<void> {
+        const entry = this.undoHistory.undo();
+        if (!entry) return;
+        this.syncHistoryCounts();
+        this.modelData = deepClone(entry.before.doc);
+        this.activeGeometryIndex = entry.before.activeGeometryIndex;
+        await this.rebuildViewportFromDocument({
+            preserveCamera: true,
+            selection: entry.before.selection ? deepClone(entry.before.selection) : null,
+            boneScales: entry.before.boneScales,
+        });
+        this.scheduleLiveSync({ immediate: true });
+    }
+
+    public async redo(): Promise<void> {
+        const entry = this.undoHistory.redo();
+        if (!entry) return;
+        this.syncHistoryCounts();
+        this.modelData = deepClone(entry.after.doc);
+        this.activeGeometryIndex = entry.after.activeGeometryIndex;
+        await this.rebuildViewportFromDocument({
+            preserveCamera: true,
+            selection: entry.after.selection ? deepClone(entry.after.selection) : null,
+            boneScales: entry.after.boneScales,
+        });
+        this.scheduleLiveSync({ immediate: true });
+    }
+
+    // === VIEWPORT TOOLS ===
+
+    public setPickMode(mode: PickMode): void {
+        this.pickMode = mode;
+        this.engine?.setPickMode(mode);
     }
 
     public setTool(next: TransformTool): void {
@@ -521,20 +1227,6 @@ class WorkbenchStore {
         this.engine?.frameModel();
     }
 
-    public undo(): void {
-        const bone = this.engine?.undo();
-        if (bone) {
-            this.refreshSelectedBoneValues();
-        }
-    }
-
-    public redo(): void {
-        const bone = this.engine?.redo();
-        if (bone) {
-            this.refreshSelectedBoneValues();
-        }
-    }
-
     public exportJson(): void {
         if (!this.engine) return;
         const built = buildEditedGeometryData(
@@ -548,7 +1240,7 @@ class WorkbenchStore {
             this.pushToast("error", built.error || "Gagal export JSON");
             return;
         }
-        const baseName = makeSafeFileName(this.loadedJsonName);
+        const baseName = makeSafeFileName(this.loadedJsonName.replace(/\.bbmodel$/i, ""));
         const geoName = makeSafeFileName(built.activeGeometryIdentifier || "geometry");
         downloadJsonFile(built.exportedData, `${baseName}_${geoName}_edited.json`);
         if (built.hasUnsupportedScale) {
@@ -866,13 +1558,21 @@ class WorkbenchStore {
             this.textureDataUrl = decoded.dataUrl;
             this.loadedJsonName = data.geometryName ? `${data.geometryName}.json` : "pmmp_player.json";
             this.loadedTextureName = data.playerName ? `${data.playerName}_skin.png` : "pmmp_skin.png";
-            await this.renderGeometryIndex(geoIndex, {
+            this.activeGeometryIndex = geoIndex;
+            this.hiddenBones = {};
+            if (!remoteSync) {
+                this.undoHistory.clear();
+                this.syncHistoryCounts();
+                this.setPickMode("bone");
+            }
+            await this.rebuildViewportFromDocument({
                 preserveCamera: remoteSync,
-                preserveSelection: remoteSync,
+                selection: remoteSync ? this.selection : null,
+                boneScales: {},
             });
             if (Array.isArray(data.bones) && data.bones.length > 0 && this.engine) {
                 this.engine.applyBoneTransforms(data.bones, true);
-                this.refreshSelectedBoneValues();
+                this.refreshSelectedValues();
             }
             this.relayTextureDirty = false;
             this.pendingFullSkinSync = false;
@@ -911,7 +1611,7 @@ class WorkbenchStore {
         this.isApplyingRemoteSync = true;
         try {
             this.engine.applyBoneTransforms(data.bones, true);
-            this.refreshSelectedBoneValues();
+            this.refreshSelectedValues();
             this.relayStatus = `live synced (${data.playerName || this.activeRelaySkin.playerName})`;
         } finally {
             this.isApplyingRemoteSync = false;
@@ -950,7 +1650,7 @@ class WorkbenchStore {
             this.isApplyingRemoteSync = true;
             try {
                 this.engine.applyBoneTransforms(data.bones, true);
-                this.refreshSelectedBoneValues();
+                this.refreshSelectedValues();
             } finally {
                 this.isApplyingRemoteSync = false;
             }

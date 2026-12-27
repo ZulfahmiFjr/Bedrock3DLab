@@ -5,6 +5,7 @@ import type {
     BedrockLocator,
     Vec3,
 } from "../types/bedrock";
+import { stripEditorMetadata } from "./parser";
 
 export function cleanNumber(value: number, precision = 4): number {
     const factor = Math.pow(10, precision);
@@ -239,6 +240,7 @@ export function buildEditedGeometryData(
             }
         }
     }
+    stripEditorMetadata(exportedData);
     return {
         exportedData,
         activeGeometryIdentifier,

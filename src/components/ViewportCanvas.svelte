@@ -17,9 +17,12 @@
     onMount(() => {
         if (!canvasEl) return;
         const engine = new ViewportEngine(canvasEl, {
-            onSelectBone: (name) => workbench.handleViewportSelectBone(name),
-            onTransformChange: (name, immediate) => workbench.handleViewportTransformChange(name, immediate),
-            onHistoryChange: (u, r) => workbench.handleViewportHistoryChange(u, r),
+            onSelectTarget: (target) => workbench.handleViewportSelectTarget(target),
+            onBoneTransformStart: () => workbench.handleViewportBoneTransformStart(),
+            onBoneTransformChange: (name, immediate) =>
+                workbench.handleViewportBoneTransformChange(name, immediate),
+            onCubeTransformStart: () => workbench.handleViewportCubeTransformStart(),
+            onCubeTransformChange: (delta) => workbench.handleViewportCubeTransformChange(delta),
             onCameraProjections: (axes) => workbench.handleCameraProjections(axes),
         });
         workbench.attachViewport(engine);
@@ -104,6 +107,10 @@
             <span class="hud-sep">›</span>
             <span class="hud-bone mono">{workbench.selectedBoneName}</span>
         {/if}
+        {#if workbench.selectedCubeTransform}
+            <span class="hud-sep">›</span>
+            <span class="hud-cube mono">{workbench.selectedCubeTransform.name}</span>
+        {/if}
     </div>
 
     <!-- gizmo sumbu SVG interaktif ala Blender / Blockbench di pojok kanan atas -->
@@ -181,7 +188,7 @@
         <div class="drop-overlay">
             <div class="drop-box">
                 <Upload size={20} />
-                <span>Lepas file .json atau .png untuk memuat ke viewport</span>
+                <span>Lepas file .bbmodel, .json, atau .png untuk memuat ke viewport</span>
             </div>
         </div>
     {/if}
@@ -207,32 +214,48 @@
     .vp-hud-tl {
         position: absolute;
         top: 10px;
-        left: 12px;
+        left: 10px;
+        right: 102px;
         pointer-events: none;
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
         font-size: 11px;
         color: var(--text-muted);
+        overflow: hidden;
+        white-space: nowrap;
     }
 
     .hud-geo {
         color: var(--text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
     }
 
     .hud-sep {
         color: var(--text-dim);
+        flex-shrink: 0;
     }
 
     .hud-bone {
         color: var(--accent-hover);
         font-weight: 600;
+        flex-shrink: 0;
+    }
+
+    .hud-cube {
+        color: #8fd9a8;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
     }
 
     .gizmo-widget {
         position: absolute;
-        top: 10px;
-        right: 10px;
+        top: 8px;
+        right: 8px;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -241,8 +264,8 @@
     }
 
     .gizmo-svg {
-        width: 88px;
-        height: 88px;
+        width: 84px;
+        height: 84px;
         cursor: grab;
         touch-action: none;
     }
@@ -318,5 +341,17 @@
         color: var(--text);
         font-size: 12px;
         font-weight: 500;
+    }
+
+    @media (max-width: 860px) {
+        .gizmo-svg {
+            width: 72px;
+            height: 72px;
+        }
+
+        .vp-hud-tl {
+            right: 88px;
+            font-size: 10.5px;
+        }
     }
 </style>

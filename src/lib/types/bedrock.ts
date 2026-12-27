@@ -14,6 +14,9 @@ export interface BedrockFaceUv {
 export type BedrockPerFaceUv = Partial<Record<FaceDirection, BedrockFaceUv>>;
 
 export interface BedrockCube {
+    // metadata internal editor, otomatis dibuang pas export JSON Bedrock
+    _uid?: string;
+    _name?: string;
     origin: Vec3;
     size: Vec3;
     uv?: Vec2 | BedrockPerFaceUv;
@@ -66,6 +69,15 @@ export interface BedrockGeometryDocument {
     "minecraft:geometry": BedrockGeometry[];
 }
 
+export interface CubeTreeNode {
+    uid: string;
+    name: string;
+    boneName: string;
+    index: number;
+    size: Vec3;
+    origin: Vec3;
+}
+
 export interface BoneTreeNode {
     name: string;
     parent: string | null;
@@ -73,8 +85,13 @@ export interface BoneTreeNode {
     cubeCount: number;
     hasChildren: boolean;
     pivot: Vec3;
+    cubes: CubeTreeNode[];
     children: BoneTreeNode[];
 }
+
+export type SelectionTarget =
+    | { kind: "bone"; boneName: string }
+    | { kind: "cube"; boneName: string; cubeId: string };
 
 export interface BoneTransformValues {
     position: Vec3;
@@ -83,6 +100,22 @@ export interface BoneTransformValues {
     bedrockPivot: Vec3;
     cubeCount: number;
     parent: string | null;
+    mirror: boolean;
+}
+
+export interface CubeTransformValues {
+    uid: string;
+    name: string;
+    boneName: string;
+    origin: Vec3;
+    size: Vec3;
+    pivot: Vec3;
+    rotation: Vec3;
+    inflate: number;
+    mirror: boolean;
+    uvMode: "box" | "per-face";
+    boxUv: Vec2;
+    perFaceUv: BedrockPerFaceUv;
 }
 
 export interface SerializedBoneTransform {

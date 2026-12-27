@@ -15,9 +15,18 @@
     let inputEl = $state<HTMLInputElement | null>(null);
 
     const COMMANDS: CommandEntry[] = [
+        { id: "new-blank", label: "New Blank Model", group: "File", run: () => void workbench.newBlankModel() },
         { id: "sample-player", label: "Load Sample: Player", group: "Model", run: () => void workbench.loadSample("player") },
         { id: "sample-boat", label: "Load Sample: Boat", group: "Model", run: () => void workbench.loadSample("boat") },
         { id: "sample-sniffer", label: "Load Sample: Sniffer", group: "Model", run: () => void workbench.loadSample("sniffer") },
+        { id: "add-cube", label: "Add Cube", group: "Modeling", shortcut: "Shift+A", run: () => void workbench.addCube() },
+        { id: "add-bone", label: "Add Bone", group: "Modeling", shortcut: "Shift+B", run: () => void workbench.addBone() },
+        { id: "dup-selected", label: "Duplicate Selected Cube / Bone", group: "Modeling", shortcut: "Ctrl+D", run: () => void workbench.duplicateSelected() },
+        { id: "flip-x", label: "Flip Selected Across X Axis", group: "Modeling", shortcut: "Shift+X", run: () => void workbench.flipSelectedX() },
+        { id: "del-selected", label: "Delete Selected Cube / Bone", group: "Modeling", shortcut: "Del", run: () => void workbench.deleteSelected() },
+        { id: "bake-scale", label: "Bake Selected Bone Scale", group: "Modeling", run: () => void workbench.bakeSelectedBoneScale() },
+        { id: "pick-cube", label: "Pick Mode: Cube", group: "Select", shortcut: "C", run: () => workbench.setPickMode("cube") },
+        { id: "pick-bone", label: "Pick Mode: Bone", group: "Select", shortcut: "B", run: () => workbench.setPickMode("bone") },
         { id: "export-json", label: "Export Edited Bedrock JSON", group: "File", run: () => workbench.exportJson() },
         { id: "screenshot", label: "Render Transparent Screenshot PNG", group: "File", run: () => workbench.takeScreenshot() },
         { id: "tool-move", label: "Tool: Move (Translate)", group: "Transform", shortcut: "W", run: () => workbench.setTool("translate") },
@@ -37,9 +46,9 @@
         { id: "cam-right", label: "Camera: Right (+X)", group: "Camera", shortcut: "3", run: () => workbench.snapCamera("+x") },
         { id: "cam-top", label: "Camera: Top (+Y)", group: "Camera", shortcut: "7", run: () => workbench.snapCamera("+y") },
         { id: "toggle-grid", label: "Toggle Viewport Grid", group: "Viewport", shortcut: "G", run: () => workbench.toggleGrid() },
-        { id: "open-relay", label: "Open Live Skin Relay Panel", group: "Relay", run: () => { workbench.rightTab = "relay"; workbench.rightPanelOpen = true; } },
-        { id: "undo", label: "Undo Last Transform", group: "History", shortcut: "Ctrl+Z", run: () => workbench.undo() },
-        { id: "redo", label: "Redo Transform", group: "History", shortcut: "Ctrl+Y", run: () => workbench.redo() },
+        { id: "open-relay", label: "Open Live Skin Relay Panel", group: "Relay", run: () => workbench.toggleRightPanel("relay") },
+        { id: "undo", label: "Undo", group: "History", shortcut: "Ctrl+Z", run: () => void workbench.undo() },
+        { id: "redo", label: "Redo", group: "History", shortcut: "Ctrl+Y", run: () => void workbench.redo() },
     ];
 
     let filtered = $derived(
@@ -100,7 +109,7 @@
                     bind:this={inputEl}
                     class="palette-input"
                     type="text"
-                    placeholder="Ketik perintah (shading, kamera, export, relay)..."
+                    placeholder="Ketik perintah (cube, bone, shading, kamera, relay)..."
                     bind:value={query}
                     oninput={() => (activeIndex = 0)}
                 />
@@ -138,7 +147,7 @@
         display: flex;
         justify-content: center;
         align-items: flex-start;
-        padding-top: 12vh;
+        padding-top: 10vh;
     }
 
     .palette-box {
@@ -213,6 +222,9 @@
     .item-label {
         flex: 1;
         font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     .palette-item kbd {
@@ -222,6 +234,7 @@
         border: 1px solid var(--border);
         border-radius: 3px;
         padding: 1px 5px;
+        flex-shrink: 0;
     }
 
     .palette-empty {

@@ -2,6 +2,7 @@
     import { onMount } from "svelte";
     import CommandPalette from "./components/CommandPalette.svelte";
     import InspectorPanel from "./components/InspectorPanel.svelte";
+    import MobileBottomBar from "./components/MobileBottomBar.svelte";
     import OutlinerPanel from "./components/OutlinerPanel.svelte";
     import StatusBar from "./components/StatusBar.svelte";
     import ToastStack from "./components/ToastStack.svelte";
@@ -38,9 +39,22 @@
     }
 
     onMount(() => {
-        if (window.innerWidth < 900) {
+        // pas dibuka di hp, tutup kedua panel dulu biar viewport 3D langsung lega
+        if (window.innerWidth <= 860) {
             workbench.leftPanelOpen = false;
+            workbench.rightPanelOpen = false;
+            workbench.mobileSheetExpanded = false;
         }
+
+        const mobileMedia = window.matchMedia("(max-width: 860px)");
+        const onMediaChange = (e: MediaQueryListEvent) => {
+            if (e.matches && workbench.leftPanelOpen && workbench.rightPanelOpen) {
+                workbench.leftPanelOpen = false;
+                workbench.rightPanelOpen = false;
+            }
+        };
+        mobileMedia.addEventListener("change", onMediaChange);
+
         const onKeyDown = (event: KeyboardEvent) => {
             const key = event.key.toLowerCase();
             if ((event.ctrlKey || event.metaKey) && key === "k") {
@@ -56,18 +70,51 @@
             if ((event.ctrlKey || event.metaKey) && key === "z") {
                 event.preventDefault();
                 if (event.shiftKey) {
-                    workbench.redo();
+                    void workbench.redo();
                 } else {
-                    workbench.undo();
+                    void workbench.undo();
                 }
                 return;
             }
             if ((event.ctrlKey || event.metaKey) && key === "y") {
                 event.preventDefault();
-                workbench.redo();
+                void workbench.redo();
                 return;
             }
-            if (key === "v") {
+            if ((event.ctrlKey || event.metaKey) && key === "d") {
+                event.preventDefault();
+                void workbench.duplicateSelected();
+                return;
+            }
+            if (event.shiftKey && key === "a") {
+                event.preventDefault();
+                void workbench.addCube();
+                return;
+            }
+            if (event.shiftKey && key === "b") {
+                event.preventDefault();
+                void workbench.addBone();
+                return;
+            }
+            if (event.shiftKey && key === "x") {
+                event.preventDefault();
+                void workbench.flipSelectedX();
+                return;
+            }
+            if (key === "delete" || key === "backspace") {
+                if (workbench.selection) {
+                    event.preventDefault();
+                    void workbench.deleteSelected();
+                }
+                return;
+            }
+            if (key === "c" && !event.ctrlKey && !event.metaKey) {
+                event.preventDefault();
+                workbench.setPickMode("cube");
+            } else if (key === "b" && !event.ctrlKey && !event.metaKey) {
+                event.preventDefault();
+                workbench.setPickMode("bone");
+            } else if (key === "v") {
                 event.preventDefault();
                 workbench.setTool("select");
             } else if (key === "w") {
@@ -93,7 +140,11 @@
                 workbench.frameModel();
             } else if (key === "escape") {
                 event.preventDefault();
-                workbench.selectBone(null);
+                if (workbench.selection) {
+                    workbench.selectTarget(null);
+                } else {
+                    workbench.closeMobileDrawers();
+                }
             } else if (key === "5") {
                 event.preventDefault();
                 workbench.toggleProjection();
@@ -112,7 +163,10 @@
             }
         };
         window.addEventListener("keydown", onKeyDown);
-        return () => window.removeEventListener("keydown", onKeyDown);
+        return () => {
+            window.removeEventListener("keydown", onKeyDown);
+            mobileMedia.removeEventListener("change", onMediaChange);
+        };
     });
 </script>
 
@@ -121,7 +175,10 @@
 
     <main class="workbench-main">
         {#if workbench.leftPanelOpen}
-            <div class="dock-left" style={`width: ${workbench.leftWidth}px`}>
+            <div
+                class={["dock-left", { "is-expanded": workbench.mobileSheetExpanded }]}
+                style={`width: ${workbench.leftWidth}px`}
+            >
                 <OutlinerPanel />
             </div>
             <div
@@ -150,20 +207,28 @@
                 role="separator"
                 aria-orientation="vertical"
             ></div>
-            <div class="dock-right" style={`width: ${workbench.rightWidth}px`}>
+            <div
+                class={["dock-right", { "is-expanded": workbench.mobileSheetExpanded }]}
+                style={`width: ${workbench.rightWidth}px`}
+            >
                 <InspectorPanel />
             </div>
         {/if}
     </main>
 
-    <StatusBar />
+    <div class="desktop-status-slot">
+        <StatusBar />
+    </div>
+    <MobileBottomBar />
+
     <CommandPalette />
     <ToastStack />
 </div>
 
 <style>
     .workbench-shell {
-        width: 100vw;
+        width: 100%;
+        max-width: 100%;
         height: 100dvh;
         display: grid;
         grid-template-rows: 38px minmax(0, 1fr) 24px;
@@ -179,6 +244,7 @@
         display: flex;
         min-height: 0;
         min-width: 0;
+        width: 100%;
         position: relative;
         overflow: hidden;
     }
@@ -212,27 +278,41 @@
         background: var(--accent);
     }
 
+    .desktop-status-slot {
+        display: block;
+        min-width: 0;
+    }
+
     @media (max-width: 860px) {
+        .workbench-shell {
+            grid-template-rows: 38px minmax(0, 1fr) auto;
+        }
+
+        .desktop-status-slot,
         .splitter {
             display: none;
         }
-        .dock-left {
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            left: 0;
-            z-index: 30;
-            width: min(260px, 82vw) !important;
-            border-right: 1px solid var(--border-strong);
-        }
+
+        /* di hp panel jadi bottom sheet lebar penuh di bawah biar model di atas tetap keliatan dan ga pernah kepotong */
+        .dock-left,
         .dock-right {
             position: absolute;
-            top: 0;
-            bottom: 0;
+            left: 0;
             right: 0;
+            bottom: 0;
+            top: auto;
             z-index: 30;
-            width: min(300px, 86vw) !important;
-            border-left: 1px solid var(--border-strong);
+            width: 100% !important;
+            max-width: 100%;
+            height: min(44dvh, 360px);
+            border-top: 1px solid var(--border-strong);
+            box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.48);
+            transition: height 0.16s ease;
+        }
+
+        .dock-left.is-expanded,
+        .dock-right.is-expanded {
+            height: min(74dvh, 580px);
         }
     }
 </style>
